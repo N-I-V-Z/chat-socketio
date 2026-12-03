@@ -36,6 +36,7 @@ import useChatRealtimeMessages from "./hooks/useChatRealtimeMessages";
 import { useToast } from "../../shared/ui/ToastProvider";
 
 const EMPTY_MESSAGES = [];
+const EMPTY_USERS = [];
 const SCROLL_EDGE_PX = 72;
 const BOTTOM_THRESHOLD_PX = 96;
 
@@ -53,7 +54,9 @@ const Chat = () => {
   const [receiverId, setReceiverId] = useState("");
   const [isMobileConversationOpen, setIsMobileConversationOpen] =
     useState(false);
-  const [drafts, setDrafts] = useState({});
+  const draftsRef = useRef({});
+  const draftRestoreIdRef = useRef(0);
+  const [draftRestore, setDraftRestore] = useState(null);
   const [isCallModalVisible, setIsCallModalVisible] = useState(false);
   const [calling, setCalling] = useState(false);
   const [callHasVideo, setCallHasVideo] = useState(false);
@@ -64,7 +67,6 @@ const Chat = () => {
     Number.isSafeInteger(currentUserId) && currentUserId > 0;
   const normalizedReceiverId = receiverId ? Number(receiverId) : null;
   const draftKey = String(receiverId);
-  const message = drafts[draftKey] || "";
   const hasValidReceiver =
     Number.isSafeInteger(normalizedReceiverId) && normalizedReceiverId > 0;
   const messageListRef = useRef(null);
@@ -159,7 +161,7 @@ const Chat = () => {
     hasPreviousPage,
     isFetchingPreviousPage,
   } = messagesQuery;
-  const userList = userListQuery.data || [];
+  const userList = userListQuery.data || EMPTY_USERS;
   const messages = useMemo(
     () =>
       messagesQuery.data?.pages.flatMap((page) =>
@@ -201,10 +203,18 @@ const Chat = () => {
   }, [currentUserId, hasValidReceiver, messages, normalizedReceiverId]);
 
   const messageGroups = useMemo(() => groupMessagesByDay(messages), [messages]);
-  const selectedUser = userList.find(
-    (listedUser) => Number(listedUser.userId) === normalizedReceiverId,
+  const selectedUser = useMemo(
+    () =>
+      userList.find(
+        (listedUser) => Number(listedUser.userId) === normalizedReceiverId,
+      ),
+    [normalizedReceiverId, userList],
   );
   const selectedUserName = selectedUser?.userName || "Cuộc trò chuyện";
+  const selectUser = useCallback((userId) => {
+    setReceiverId(userId);
+    setIsMobileConversationOpen(true);
+  }, []);
 
   const loadOlderMessages = useCallback(() => {
     const container = messageListRef.current;
@@ -313,15 +323,21 @@ const Chat = () => {
     },
     onError: (_error, variables) => {
       const key = String(variables.receiverId);
-      setDrafts((current) => ({
-        ...current,
-        [key]: current[key]
-          ? `${variables.message}\n${current[key]}`
-          : variables.message,
-      }));
+      const restoredDraft = draftsRef.current[key]
+        ? `${variables.message}\n${draftsRef.current[key]}`
+        : variables.message;
+      draftsRef.current[key] = restoredDraft;
+      const restoration = {
+        id: ++draftRestoreIdRef.current,
+        key,
+        value: restoredDraft,
+      };
+      setDraftRestore(restoration);
       toast("Tin nhắn chưa được gửi. Vui lòng thử lại.", "error");
     },
   });
+  const { isPending: isSendingMessage, mutate: mutateMessage } =
+    sendMessageMutation;
 
   const handleAcceptCall = useCallback(
     async (from, video, callId) => {
@@ -487,62 +503,73 @@ const Chat = () => {
     return () => clearInterval(timer);
   }, [closePeerConnection, isCallModalVisible, socket, stopLocalMedia, toast]);
 
-  const sendMessage = () => {
-    const text = message.trim();
-    if (
-      text &&
-      hasValidReceiver &&
-      hasValidConversationId &&
-      !sendMessageMutation.isPending
-    ) {
-      sendMessageMutation.mutate({
+  const sendMessage = useCallback(
+    (draft) => {
+      const text = draft.trim();
+      if (
+        !text ||
+        !hasValidReceiver ||
+        !hasValidConversationId ||
+        isSendingMessage
+      ) {
+        return false;
+      }
+
+      mutateMessage({
         receiverId: normalizedReceiverId,
         conversationId,
         message: text,
       });
-      setDrafts((current) => ({ ...current, [draftKey]: "" }));
-    }
-  };
+      return true;
+    },
+    [
+      conversationId,
+      hasValidConversationId,
+      hasValidReceiver,
+      isSendingMessage,
+      mutateMessage,
+      normalizedReceiverId,
+    ],
+  );
 
-  const handleMessageKeyDown = (event) => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      sendMessage();
-    }
-  };
+  const requestCall = useCallback(
+    (video) => {
+      if (!socket.connected) {
+        toast("Đang kết nối lại. Vui lòng thử gọi sau.", "info");
+        return;
+      }
+      clearTimeout(ringTimerRef.current);
+      ringTimerRef.current = setTimeout(() => {
+        if (callIdRef.current)
+          socket.emit("callEnded", {
+            to: receiverId,
+            callId: callIdRef.current,
+          });
+        callIdRef.current = null;
+        setCalling(false);
+        toast("Không có phản hồi từ người nhận.", "info");
+      }, 60000);
+      socket.emit(
+        "videoCallRequest",
+        {
+          to: receiverId,
+          video,
+        },
+        (result) => {
+          if (result?.ok) callIdRef.current = result.callId;
+          else {
+            clearTimeout(ringTimerRef.current);
+            setCalling(false);
+            toast("Không thể bắt đầu cuộc gọi.", "error");
+          }
+        },
+      );
+      setCalling(true);
+    },
+    [receiverId, socket, toast],
+  );
 
-  const requestCall = (video) => {
-    if (!socket.connected) {
-      toast("Đang kết nối lại. Vui lòng thử gọi sau.", "info");
-      return;
-    }
-    clearTimeout(ringTimerRef.current);
-    ringTimerRef.current = setTimeout(() => {
-      if (callIdRef.current)
-        socket.emit("callEnded", { to: receiverId, callId: callIdRef.current });
-      callIdRef.current = null;
-      setCalling(false);
-      toast("Không có phản hồi từ người nhận.", "info");
-    }, 60000);
-    socket.emit(
-      "videoCallRequest",
-      {
-        to: receiverId,
-        video,
-      },
-      (result) => {
-        if (result?.ok) callIdRef.current = result.callId;
-        else {
-          clearTimeout(ringTimerRef.current);
-          setCalling(false);
-          toast("Không thể bắt đầu cuộc gọi.", "error");
-        }
-      },
-    );
-    setCalling(true);
-  };
-
-  const handleCallCancel = () => {
+  const handleCallCancel = useCallback(() => {
     clearTimeout(ringTimerRef.current);
     setIsCallModalVisible(false);
     closePeerConnection();
@@ -551,9 +578,9 @@ const Chat = () => {
     if (callIdRef.current)
       socket.emit("callEnded", { to: receiverId, callId: callIdRef.current });
     callIdRef.current = null;
-  };
+  }, [closePeerConnection, receiverId, socket, stopLocalMedia]);
 
-  const handleCallingCancel = () => {
+  const handleCallingCancel = useCallback(() => {
     clearTimeout(ringTimerRef.current);
     if (callIdRef.current)
       socket.emit("callEnded", { to: receiverId, callId: callIdRef.current });
@@ -563,9 +590,9 @@ const Chat = () => {
     setCalling(false);
     setIsCallModalVisible(false);
     setCallHasVideo(false);
-  };
+  }, [closePeerConnection, receiverId, socket, stopLocalMedia]);
 
-  const acceptIncomingCall = () => {
+  const acceptIncomingCall = useCallback(() => {
     if (!incomingCall) return;
     clearTimeout(incomingTimerRef.current);
     handleAcceptCall(
@@ -574,9 +601,9 @@ const Chat = () => {
       incomingCall.callId,
     );
     setIncomingCall(null);
-  };
+  }, [handleAcceptCall, incomingCall]);
 
-  const rejectIncomingCall = () => {
+  const rejectIncomingCall = useCallback(() => {
     if (incomingCall) {
       clearTimeout(incomingTimerRef.current);
       socket.emit("callRejected", {
@@ -585,54 +612,57 @@ const Chat = () => {
       });
       setIncomingCall(null);
     }
-  };
+  }, [incomingCall, socket]);
+
+  const handleBack = useCallback(() => {
+    setIsMobileConversationOpen(false);
+  }, []);
 
   return (
-    <main className="h-full min-h-0 bg-canvas text-ink">
-      <div className="mx-auto grid h-full min-h-0 max-w-[1600px] grid-cols-1 grid-rows-1 gap-0 lg:grid-cols-[21rem_minmax(0,1fr)] lg:gap-5 lg:p-5 xl:p-7">
+    <main className="h-full min-h-0 bg-transparent text-ink">
+      <div className="mx-auto grid h-full min-h-0 max-w-[1640px] grid-cols-1 grid-rows-1 gap-0 lg:grid-cols-[21rem_minmax(0,1fr)] lg:gap-4 lg:p-4 xl:gap-5 xl:p-6">
         <ChatSidebar
           isMobileConversationOpen={isMobileConversationOpen}
           isSocketConnected={isSocketConnected}
-          onSelectUser={(userId) => {
-            setReceiverId(userId);
-            setIsMobileConversationOpen(true);
-          }}
+          isUnreadSummaryError={unreadSummaryQuery.isError}
+          isUserListError={userListQuery.isError}
+          isUserListPending={userListQuery.isPending}
+          onRetryUnreadSummary={unreadSummaryQuery.refetch}
+          onRetryUserList={userListQuery.refetch}
+          onSelectUser={selectUser}
           unreadCountByPeer={unreadCountByPeer}
-          unreadSummaryQuery={unreadSummaryQuery}
           user={user}
           userList={userList}
-          userListQuery={userListQuery}
           selectedUserId={normalizedReceiverId}
         />
 
         <ChatConversation
           currentUserId={currentUserId}
           directConversationQuery={directConversationQuery}
+          draftKey={draftKey}
+          draftsRef={draftsRef}
+          draftRestore={draftRestore}
+          conversationId={conversationId}
           hasValidConversationId={hasValidConversationId}
           hasValidReceiver={hasValidReceiver}
           isMobileConversationOpen={isMobileConversationOpen}
           isSocketConnected={isSocketConnected}
           latestSeenMessageId={latestSeenMessageId}
           loadOlderMessages={loadOlderMessages}
-          message={message}
+          isFetchingPreviousPage={messagesQuery.isFetchingPreviousPage}
+          isFetchPreviousPageError={messagesQuery.isFetchPreviousPageError}
+          isMessagesPending={messagesQuery.isPending}
           messageGroups={messageGroups}
           messageListRef={messageListRef}
           messages={messages}
           messagesQuery={messagesQuery}
-          onBack={() => setIsMobileConversationOpen(false)}
-          onMessageChange={(event) =>
-            setDrafts((current) => ({
-              ...current,
-              [draftKey]: event.target.value,
-            }))
-          }
-          onMessageKeyDown={handleMessageKeyDown}
+          onBack={handleBack}
           onMessageListScroll={handleMessageListScroll}
           onRequestCall={requestCall}
           onSendMessage={sendMessage}
           selectedUser={selectedUser}
           selectedUserName={selectedUserName}
-          sendMessageMutation={sendMessageMutation}
+          isSendingMessage={isSendingMessage}
         />
       </div>
 

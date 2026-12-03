@@ -1,3 +1,17 @@
+const WEEKDAY_FORMATTER = new Intl.DateTimeFormat("vi-VN", {
+  weekday: "long",
+});
+const DATE_FORMATTER = new Intl.DateTimeFormat("vi-VN", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+const MESSAGE_TIME_FORMATTER = new Intl.DateTimeFormat("vi-VN", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
 function toValidDate(value) {
   if (value === null || value === undefined || value === "") return null;
   const date = value instanceof Date ? value : new Date(value);
@@ -32,30 +46,20 @@ function getMessageDayLabel(value, now = new Date()) {
   if (daysAgo === 0) return "Hôm nay";
   if (daysAgo === 1) return "Hôm qua";
   if (daysAgo > 1 && daysAgo < 7) {
-    const weekday = new Intl.DateTimeFormat("vi-VN", {
-      weekday: "long",
-    }).format(date);
+    const weekday = WEEKDAY_FORMATTER.format(date);
     return weekday.replace(/^./u, (character) =>
       character.toLocaleUpperCase("vi-VN"),
     );
   }
 
-  return new Intl.DateTimeFormat("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }).format(date);
+  return DATE_FORMATTER.format(date);
 }
 
 function formatMessageTime(value) {
   const date = toValidDate(value);
   if (!date) return null;
 
-  return new Intl.DateTimeFormat("vi-VN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(date);
+  return MESSAGE_TIME_FORMATTER.format(date);
 }
 
 function groupMessagesByDay(messages, now = new Date()) {

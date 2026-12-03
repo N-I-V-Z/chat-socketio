@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { useDispatch } from "react-redux";
-import { IoArrowForwardOutline } from "react-icons/io5";
+import { ArrowRight } from "lucide-react";
 import api, { setAccessToken } from "../../shared/api/client";
 import { login } from "./store/actions/authAction";
 import AuthLayout from "./AuthLayout";
@@ -105,9 +105,10 @@ function Login() {
           <Button type="submit" disabled={isSubmitting} className="w-full">
             <span>{isSubmitting ? "Đang đăng nhập..." : "Đăng nhập"}</span>
             {!isSubmitting && (
-              <IoArrowForwardOutline
+              <ArrowRight
                 aria-hidden="true"
                 className="size-4 transition-transform group-hover:translate-x-0.5"
+                strokeWidth={1.8}
               />
             )}
           </Button>
@@ -125,7 +126,7 @@ function Login() {
         Chưa có tài khoản?{" "}
         <Link
           to="/register"
-          className="font-semibold text-accent underline-offset-4 hover:underline"
+          className="rounded-sm font-semibold text-cyan-200 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         >
           Tạo tài khoản
         </Link>

@@ -1,6 +1,4 @@
-import { FaVideo } from "react-icons/fa6";
-import { IoArrowBack, IoCall } from "react-icons/io5";
-import { IoChatbubblesOutline } from "react-icons/io5";
+import { ArrowLeft, MessageCircle, Phone, Video } from "lucide-react";
 import { cn } from "../../../shared/ui/cn";
 import Button from "../../../shared/ui/Button";
 import ChatInput from "./ChatInput";
@@ -9,36 +7,40 @@ import MessageList from "./MessageList";
 function ChatConversation({
   currentUserId,
   directConversationQuery,
+  draftKey,
+  draftsRef,
+  draftRestore,
+  conversationId,
   hasValidConversationId,
   hasValidReceiver,
   isMobileConversationOpen,
   isSocketConnected,
+  isSendingMessage,
   latestSeenMessageId,
   loadOlderMessages,
-  message,
+  isFetchingPreviousPage,
+  isFetchPreviousPageError,
+  isMessagesPending,
   messageGroups,
   messageListRef,
   messages,
   messagesQuery,
   onBack,
-  onMessageChange,
-  onMessageKeyDown,
   onMessageListScroll,
   onRequestCall,
   onSendMessage,
   selectedUser,
   selectedUserName,
-  sendMessageMutation,
 }) {
   return (
     <section
       aria-label="Cuộc trò chuyện"
       className={cn(
-        "min-h-0 min-w-0 flex-col overflow-hidden border-line bg-surface lg:rounded-panel lg:border lg:shadow-panel",
+        "min-h-0 min-w-0 flex-col overflow-hidden border-white/10 bg-surface/75 backdrop-blur-none lg:rounded-[1.65rem] lg:border lg:shadow-panel lg:backdrop-blur-md",
         isMobileConversationOpen ? "flex" : "hidden lg:flex",
       )}
     >
-      <header className="flex min-h-[5.5rem] flex-wrap items-center justify-between gap-3 border-b border-line px-3 py-3 sm:px-6 xl:px-8">
+      <header className="flex min-h-[5.5rem] flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-3 py-3 sm:px-6 xl:px-8">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Button
             variant="quiet"
@@ -46,12 +48,16 @@ function ChatConversation({
             onClick={onBack}
             className="size-10 min-h-10 shrink-0 rounded-lg px-2 lg:hidden"
           >
-            <IoArrowBack aria-hidden="true" className="size-5" />
+            <ArrowLeft
+              aria-hidden="true"
+              className="size-5"
+              strokeWidth={1.8}
+            />
           </Button>
           {selectedUser && (
             <span
               aria-hidden="true"
-              className="relative grid size-10 shrink-0 place-items-center rounded-full bg-accent/10 text-sm font-bold text-accent"
+              className="relative grid size-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-cyan-300/20 to-indigo-400/15 text-sm font-bold text-cyan-100"
             >
               {selectedUser.userName?.slice(0, 1)?.toLocaleUpperCase() || "?"}
               <span
@@ -59,7 +65,7 @@ function ChatConversation({
                   "absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-surface",
                   isSocketConnected && selectedUser.isOnline === true
                     ? "bg-success"
-                    : "bg-muted/65",
+                    : "bg-slate-500",
                 )}
               />
             </span>
@@ -88,7 +94,9 @@ function ChatConversation({
               aria-hidden="true"
               className={cn(
                 "size-2 rounded-full",
-                isSocketConnected ? "bg-success" : "bg-danger",
+                isSocketConnected
+                  ? "animate-pulse bg-success motion-reduce:animate-none"
+                  : "bg-danger",
               )}
             />
             {isSocketConnected ? "Đã kết nối" : "Đang kết nối lại"}
@@ -102,7 +110,11 @@ function ChatConversation({
                 aria-label={`Gọi thoại cho ${selectedUserName}`}
                 className="min-h-10 rounded-lg px-3"
               >
-                <IoCall aria-hidden="true" />
+                <Phone
+                  aria-hidden="true"
+                  className="size-4"
+                  strokeWidth={1.8}
+                />
                 <span className="hidden sm:inline">Gọi thoại</span>
               </Button>
               <Button
@@ -112,7 +124,11 @@ function ChatConversation({
                 aria-label={`Gọi video cho ${selectedUserName}`}
                 className="min-h-10 rounded-lg px-3"
               >
-                <FaVideo aria-hidden="true" />
+                <Video
+                  aria-hidden="true"
+                  className="size-4"
+                  strokeWidth={1.8}
+                />
                 <span className="hidden sm:inline">Gọi video</span>
               </Button>
             </>
@@ -125,7 +141,7 @@ function ChatConversation({
           {(directConversationQuery.isError ||
             (messagesQuery.isError && !messagesQuery.data)) && (
             <div
-              className="flex items-center justify-between gap-3 border-b border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger sm:px-6"
+              className="flex items-center justify-between gap-3 border-b border-danger/20 bg-danger/[0.06] px-4 py-3 text-sm text-danger sm:px-6"
               role="alert"
             >
               <span>
@@ -147,24 +163,29 @@ function ChatConversation({
             </div>
           )}
           <MessageList
+            key={conversationId}
             currentUserId={currentUserId}
-            directConversationQuery={directConversationQuery}
+            isDirectConversationPending={directConversationQuery.isPending}
+            isDirectConversationSuccess={directConversationQuery.isSuccess}
+            isFetchingPreviousPage={isFetchingPreviousPage}
+            isFetchPreviousPageError={isFetchPreviousPageError}
+            isMessagesPending={isMessagesPending}
             loadOlderMessages={loadOlderMessages}
+            hasMessages={messages.length > 0}
             messageGroups={messageGroups}
             messageListRef={messageListRef}
-            messages={messages}
-            messagesQuery={messagesQuery}
             onScroll={onMessageListScroll}
             selectedUserName={selectedUserName}
             latestSeenMessageId={latestSeenMessageId}
           />
           <ChatInput
+            key={draftKey}
             canSend={hasValidConversationId}
-            isSending={sendMessageMutation.isPending}
-            message={message}
-            onChange={onMessageChange}
-            onKeyDown={onMessageKeyDown}
-            onSend={onSendMessage}
+            draftKey={draftKey}
+            draftsRef={draftsRef}
+            draftRestore={draftRestore}
+            isSending={isSendingMessage}
+            onSendMessage={onSendMessage}
           />
         </>
       ) : (
@@ -172,9 +193,9 @@ function ChatConversation({
           <div className="max-w-sm">
             <span
               aria-hidden="true"
-              className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl bg-accent/10 text-accent"
+              className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl border border-cyan-300/15 bg-cyan-300/[0.07] text-cyan-200"
             >
-              <IoChatbubblesOutline className="size-8" />
+              <MessageCircle className="size-8" strokeWidth={1.6} />
             </span>
             <p className="text-xl font-bold tracking-[-0.035em]">
               Chọn một người để trò chuyện

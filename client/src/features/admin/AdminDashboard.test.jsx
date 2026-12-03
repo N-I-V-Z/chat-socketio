@@ -80,18 +80,26 @@ beforeEach(() => {
                   isOnline: true,
                 },
               ]
-            : {
-                items: [
-                  {
-                    eventId: 1,
-                    eventType: "message.sent",
-                    actorUserId: 7,
-                    targetUserId: 9,
-                    occurredAt: "2026-01-30T12:00:00.000Z",
+            : path === "/api/v1/admin/stats"
+              ? {
+                  totalUsers: 1,
+                  onlineUsers: 1,
+                  eventsLast24h: 4,
+                }
+              : path === "/api/v1/admin/logs/updates"
+                ? { items: [] }
+                : {
+                    items: [
+                      {
+                        eventId: 1,
+                        eventType: "message.sent",
+                        actorUserId: 7,
+                        targetUserId: 9,
+                        occurredAt: "2026-01-30T12:00:00.000Z",
+                      },
+                    ],
+                    total: 1,
                   },
-                ],
-                total: 1,
-              },
       },
     }),
   );
@@ -134,7 +142,67 @@ test("admin can view users and metadata-only audit events", async () => {
       }),
     );
   });
+  expect(api.get).toHaveBeenCalledWith("/api/v1/admin/stats");
+  await waitFor(() => {
+    expect(api.get).toHaveBeenCalledWith("/api/v1/admin/logs/updates", {
+      params: { afterEventId: 1 },
+    });
+  });
   expect(screen.queryByText("private message text")).not.toBeInTheDocument();
+});
+
+test("merges incremental audit events without repeating the view request", async () => {
+  api.get.mockImplementation((path) =>
+    Promise.resolve({
+      data: {
+        data:
+          path === "/api/v1/admin/users"
+            ? []
+            : path === "/api/v1/admin/stats"
+              ? { totalUsers: 1, onlineUsers: 1, eventsLast24h: 2 }
+              : path === "/api/v1/admin/logs/updates"
+                ? {
+                    items: [
+                      {
+                        eventId: 2,
+                        eventType: "auth.login.succeeded",
+                        actorUserId: 9,
+                        occurredAt: "2026-01-30T12:01:00.000Z",
+                      },
+                    ],
+                  }
+                : {
+                    items: [
+                      {
+                        eventId: 1,
+                        eventType: "message.sent",
+                        actorUserId: 7,
+                        occurredAt: "2026-01-30T12:00:00.000Z",
+                      },
+                    ],
+                    total: 1,
+                  },
+      },
+    }),
+  );
+  renderDashboard();
+  fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
+
+  const auditList = await screen.findByRole("list", {
+    name: "Lịch sử audit",
+  });
+  expect(
+    await within(auditList).findByRole("heading", {
+      name: "Đăng nhập thành công",
+    }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("2 sự kiện trong hệ thống")).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledWith("/api/v1/admin/logs/updates", {
+    params: { afterEventId: 1 },
+  });
+  expect(
+    api.get.mock.calls.filter(([path]) => path === "/api/v1/admin/logs"),
+  ).toHaveLength(1);
 });
 
 test("event filter and pagination update audit log query parameters", async () => {
@@ -162,7 +230,6 @@ test("event filter and pagination update audit log query parameters", async () =
       }),
     );
   });
-
   fireEvent.change(screen.getByLabelText("Lọc theo sự kiện"), {
     target: { value: "message.sent" },
   });
@@ -178,6 +245,12 @@ test("event filter and pagination update audit log query parameters", async () =
       }),
     );
   });
+  expect(api.get).toHaveBeenCalledWith(
+    "/api/v1/admin/logs",
+    expect.objectContaining({
+      params: expect.objectContaining({ recordView: false }),
+    }),
+  );
 
   await waitFor(() => {
     expect(screen.getByRole("button", { name: "Tiếp" })).toBeEnabled();

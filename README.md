@@ -152,7 +152,7 @@ Successful endpoints return `{ "success": true, "data": ..., "message": ... }`. 
 
 ## Admin and Audit Logs
 
-The admin dashboard is available at `/admin` to authenticated users with the `admin` role. Admins can view all registered accounts with their current Socket.IO online/offline state, and browse audit events with pagination and event-type filtering. Admin API access is enforced by the server, not only by the client route.
+The admin dashboard is available at `/admin` to authenticated users with the `admin` role. Admins can view all registered accounts with their current Socket.IO online/offline state, and browse audit events with pagination and event-type filtering. Admin API access is enforced by the server, not only by the client route. The protected `GET /api/v1/admin/stats` endpoint returns total users, currently online users, and audit events from the preceding 24 hours. While the first audit-log page is open, the client polls `GET /api/v1/admin/logs/updates?afterEventId=...` every 10 seconds for new metadata; incremental reads do not create audit-view events.
 
 The audit log records registration, successful and failed login, logout, online/offline transitions, admin dashboard views, and message-send metadata. Message entries contain sender and recipient user IDs and event time only; message text is never stored in audit logs. Passwords, access/refresh tokens, cookies, IP addresses, and request bodies are not recorded. Audit entries are retained for 30 days and expired entries are removed at server startup and periodically while it is running.
 

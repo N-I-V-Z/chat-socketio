@@ -18,13 +18,17 @@ module.exports = {
         },
         danger: "rgb(var(--color-danger) / <alpha-value>)",
         success: "rgb(var(--color-success) / <alpha-value>)",
+        champagne: "rgb(var(--color-champagne) / <alpha-value>)",
       },
       fontFamily: {
-        sans: ["Manrope", "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: ["Plus Jakarta Sans", "ui-sans-serif", "system-ui", "sans-serif"],
+        mono: ["JetBrains Mono", "ui-monospace", "monospace"],
       },
       boxShadow: {
-        panel: "0 18px 54px -38px rgb(27 39 48 / 0.3)",
-        float: "0 16px 42px -28px rgb(27 39 48 / 0.34)",
+        panel:
+          "0 24px 70px -38px rgb(0 0 0 / 0.76), inset 0 1px 0 rgb(255 255 255 / 0.04)",
+        float:
+          "0 18px 48px -26px rgb(0 0 0 / 0.8), 0 0 36px -24px rgb(6 182 212 / 0.38)",
       },
       borderRadius: {
         panel: "1rem",

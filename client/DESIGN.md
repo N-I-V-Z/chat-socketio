@@ -1,26 +1,26 @@
 # Client design language
 
-The client is a Vietnamese, light-theme messaging product. Its visual direction is calm and premium: clear type, restrained color, generous spacing, and direct feedback. Chat content has priority over decoration.
+The client is a Vietnamese messaging product with a dark luxury glass direction. Keep conversation content primary; use layered translucent surfaces, fine cool borders, and restrained cyan-to-indigo light for depth rather than decoration.
 
 ## Foundations
 
-- `src/index.css` owns semantic RGB variables. `tailwind.config.js` maps them to `canvas`, `surface`, `surface-muted`, `ink`, `muted`, `line`, `accent`, `danger`, and `success`. Use these names in product components instead of raw color classes.
-- `canvas` is the page background; `surface` holds interactive panels; `surface-muted` marks quiet selections and received messages. `accent` marks the primary action, active navigation, unread counts, and sent messages. Danger and success communicate outcome only.
-- Manrope is the sole type family. Page titles use a tighter letter spacing and strong weight. Body copy stays readable at 14–16 px with generous line height. Tiny uppercase labels are reserved for orientation, not repeated decoration.
-- Shared controls use a 44 px minimum target. The corner system is 10 px for controls and 16 px for major panels. Shadows are subtle and reserved for elevated surfaces and dialogs.
-- Focus must remain visible. Labels and errors connect to fields; dialogs use Radix focus management; motion follows `prefers-reduced-motion`.
+- `src/index.css` owns semantic RGB variables. `tailwind.config.js` maps them to `canvas`, `surface`, `surface-muted`, `ink`, `muted`, `line`, `accent`, `danger`, `success`, and `champagne`.
+- The canvas is obsidian navy (`#090D16`); elevated panels use translucent navy with backdrop blur, a subtle inner edge, and cool tinted shadows. Cyan/blue/indigo is the primary action gradient; champagne is reserved for admin emphasis.
+- Use Plus Jakarta Sans for interface text and JetBrains Mono for timestamps, counters, and audit metadata. Keep paragraphs readable, headlines compact, and labels limited.
+- Use Lucide icons with a consistent fine stroke. Shared controls retain a 44 px minimum target and visible keyboard focus.
+- `framer-motion` handles interactive motion. Prefer transform and opacity, use spring transitions sparingly, and honor `prefers-reduced-motion`.
 
 ## Product surfaces
 
-- Auth: one clear form, one restrained brand panel on wide screens. The form remains the first and most important content on narrow screens.
-- Chat: contacts and the selected conversation form the main hierarchy. Make the current peer, sending state, read state, connection state, and call state easy to distinguish. Long text must wrap without horizontal scrolling.
-- Presence: a small green dot at the lower right of a contact avatar means online; gray means offline or the viewer's realtime connection is unavailable. Pair the dot with text so color is not the only signal.
-- Video calls: the remote camera owns the main stage. Keep the local preview in a small corner inset; tapping it expands the local camera, and tapping again restores the remote view. Preserve both video elements while switching so their streams stay attached.
-- Admin: users and audit events share typography, status styles, empty states, and responsive presentation. Mobile and desktop expose the same information.
+- Auth: keep the form primary on small screens; the wide-screen glass showcase contains a looping sample conversation only and never represents live user data.
+- Chat: contacts and the selected conversation form the main hierarchy. Keep current peer, message/read state, connection state, call state, and presence easy to distinguish. Long text must wrap without horizontal scrolling.
+- Presence: pair status color with text. A breathing green indicator marks online; unread state remains separately legible.
+- Video calls: the remote camera owns the main stage. Keep local and remote video elements mounted while switching the local preview size.
+- Admin: expose user and audit information with consistent badges, responsive tables/cards, accurate KPI totals, and explicit loading, empty, and error states. Poll incremental audit metadata every 10 seconds only while the first audit page is open; background refreshes do not create view events.
 
 ## Implementation rules
 
-- Add reusable primitives under `src/shared/ui` only when more than one feature needs them. Keep feature-specific views under `src/features`.
-- Keep server responses and Socket.IO payloads out of presentational components; adapt data at the feature boundary.
-- Keep the interface in Vietnamese. Do not introduce decorative animation that competes with message content.
-- Review loading, empty, error, keyboard, 320 px width, and reduced-motion states when changing a surface.
+- Add reusable primitives under `src/shared/ui` only when multiple features need them. Keep feature-specific views under `src/features`.
+- Keep API responses and Socket.IO payloads out of presentational components; adapt data at the feature boundary.
+- Keep the interface in Vietnamese. Do not let ambient motion compete with messages or important status.
+- Review keyboard, 320 px width, loading, empty, error, and reduced-motion states when changing a surface.
