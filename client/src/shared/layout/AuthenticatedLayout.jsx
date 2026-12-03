@@ -64,14 +64,7 @@ function AuthenticatedLayout() {
   const userInitial = user?.userName?.slice(0, 1)?.toLocaleUpperCase() || "?";
 
   return (
-    <div className="relative isolate grid h-dvh min-h-dvh grid-rows-[3.5rem_minmax(0,1fr)] overflow-hidden bg-canvas text-ink lg:grid-cols-[5.25rem_minmax(0,1fr)] lg:grid-rows-1">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
-      >
-        <span className="ambient-orb -left-36 -top-32 size-96 bg-cyan-500/60" />
-        <span className="ambient-orb -right-36 top-1/4 size-[28rem] bg-indigo-500/45 [animation-delay:-8s]" />
-      </div>
+    <div className="app-ambient relative isolate grid h-dvh min-h-dvh grid-rows-[3.5rem_minmax(0,1fr)] overflow-hidden bg-canvas text-ink lg:grid-cols-[5.25rem_minmax(0,1fr)] lg:grid-rows-1">
       <a
         href="#main-content"
         className="fixed left-3 top-3 z-50 -translate-y-20 rounded-lg bg-surface px-4 py-3 text-sm font-semibold text-ink shadow-panel transition-transform focus:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
@@ -79,7 +72,7 @@ function AuthenticatedLayout() {
         Bỏ qua điều hướng
       </a>
 
-      <header className="flex items-center justify-between border-b border-white/[0.08] bg-surface/80 px-4 backdrop-blur-xl lg:hidden">
+      <header className="flex items-center justify-between border-b border-white/[0.08] bg-surface/80 px-4 backdrop-blur-md lg:hidden">
         <Link
           to="/chat"
           aria-label="Chat, trang tin nhắn"
@@ -113,7 +106,7 @@ function AuthenticatedLayout() {
         </div>
       </header>
 
-      <aside className="m-2 hidden h-[calc(100dvh-1rem)] min-h-0 flex-col items-center rounded-[1.5rem] border border-white/10 bg-surface/70 py-5 shadow-panel backdrop-blur-xl lg:flex">
+      <aside className="m-2 hidden h-[calc(100dvh-1rem)] min-h-0 flex-col items-center rounded-[1.5rem] border border-white/10 bg-surface/70 py-5 shadow-panel backdrop-blur-md lg:flex">
         <Link
           to="/chat"
           aria-label="Chat, trang tin nhắn"
@@ -203,7 +196,7 @@ function AuthenticatedLayout() {
 
       <nav
         aria-label="Điều hướng ứng dụng"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-surface/85 pb-[env(safe-area-inset-bottom)] shadow-[0_-16px_44px_-32px_rgba(0,0,0,0.9)] backdrop-blur-xl lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-surface/85 pb-[env(safe-area-inset-bottom)] shadow-[0_-16px_44px_-32px_rgba(0,0,0,0.9)] backdrop-blur-md lg:hidden"
       >
         <div
           className={cn(

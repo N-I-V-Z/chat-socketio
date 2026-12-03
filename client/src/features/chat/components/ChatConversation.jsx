@@ -7,12 +7,16 @@ import MessageList from "./MessageList";
 function ChatConversation({
   currentUserId,
   directConversationQuery,
+  conversationId,
   hasValidConversationId,
   hasValidReceiver,
   isMobileConversationOpen,
   isSocketConnected,
   latestSeenMessageId,
   loadOlderMessages,
+  isFetchingPreviousPage,
+  isFetchPreviousPageError,
+  isMessagesPending,
   message,
   messageGroups,
   messageListRef,
@@ -32,7 +36,7 @@ function ChatConversation({
     <section
       aria-label="Cuộc trò chuyện"
       className={cn(
-        "min-h-0 min-w-0 flex-col overflow-hidden border-white/10 bg-surface/75 backdrop-blur-xl lg:rounded-[1.65rem] lg:border lg:shadow-panel",
+        "min-h-0 min-w-0 flex-col overflow-hidden border-white/10 bg-surface/75 backdrop-blur-none lg:rounded-[1.65rem] lg:border lg:shadow-panel lg:backdrop-blur-md",
         isMobileConversationOpen ? "flex" : "hidden lg:flex",
       )}
     >
@@ -60,7 +64,7 @@ function ChatConversation({
                 className={cn(
                   "absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-surface",
                   isSocketConnected && selectedUser.isOnline === true
-                    ? "animate-pulse bg-success motion-reduce:animate-none"
+                    ? "bg-success"
                     : "bg-slate-500",
                 )}
               />
@@ -159,13 +163,17 @@ function ChatConversation({
             </div>
           )}
           <MessageList
+            key={conversationId}
             currentUserId={currentUserId}
-            directConversationQuery={directConversationQuery}
+            isDirectConversationPending={directConversationQuery.isPending}
+            isDirectConversationSuccess={directConversationQuery.isSuccess}
+            isFetchingPreviousPage={isFetchingPreviousPage}
+            isFetchPreviousPageError={isFetchPreviousPageError}
+            isMessagesPending={isMessagesPending}
             loadOlderMessages={loadOlderMessages}
+            hasMessages={messages.length > 0}
             messageGroups={messageGroups}
             messageListRef={messageListRef}
-            messages={messages}
-            messagesQuery={messagesQuery}
             onScroll={onMessageListScroll}
             selectedUserName={selectedUserName}
             latestSeenMessageId={latestSeenMessageId}

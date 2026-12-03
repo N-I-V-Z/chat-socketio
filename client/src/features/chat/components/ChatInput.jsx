@@ -25,7 +25,7 @@ function ChatInput({
 
   return (
     <form
-      className="border-t border-white/[0.08] bg-surface/65 p-3 backdrop-blur-xl sm:px-6 sm:py-4 xl:px-8"
+      className="border-t border-white/[0.08] bg-surface/65 p-3 backdrop-blur-none sm:px-6 sm:py-4 sm:backdrop-blur-sm xl:px-8"
       onSubmit={(event) => {
         event.preventDefault();
         onSend();
@@ -50,7 +50,7 @@ function ChatInput({
             onChange={onChange}
             onKeyDown={onKeyDown}
             placeholder="Nhập tin nhắn..."
-            className="max-h-32 min-h-10 w-full resize-none overflow-hidden bg-transparent px-2 py-2 text-sm leading-6 text-ink placeholder:text-muted transition-[height] duration-150 ease-out focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+            className="max-h-32 min-h-10 w-full resize-none overflow-hidden bg-transparent px-2 py-2 text-sm leading-6 text-ink placeholder:text-muted focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
           />
         </label>
         <Button

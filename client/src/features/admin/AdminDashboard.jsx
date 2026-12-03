@@ -53,9 +53,7 @@ function UserPresence({ isOnline }) {
         aria-hidden="true"
         className={cn(
           "size-1.5 rounded-full",
-          isOnline
-            ? "animate-pulse bg-success motion-reduce:animate-none"
-            : "bg-slate-500",
+          isOnline ? "bg-success" : "bg-slate-500",
         )}
       />
       {isOnline ? "Đang online" : "Offline"}
@@ -672,7 +670,6 @@ function AdminDashboard() {
                         return (
                           <motion.li
                             key={log.eventId}
-                            layout="position"
                             initial={
                               shouldReduceMotion
                                 ? false
@@ -698,11 +695,6 @@ function AdminDashboard() {
                                 damping: 32,
                               },
                               backgroundColor: { duration: 2 },
-                              layout: {
-                                type: "spring",
-                                stiffness: 420,
-                                damping: 34,
-                              },
                             }}
                             className="rounded-xl border border-white/[0.08] bg-canvas/60 p-4"
                           >
@@ -819,7 +811,6 @@ function AdminDashboard() {
                         {auditItems.map((log) => (
                           <motion.tr
                             key={log.eventId}
-                            layout="position"
                             initial={
                               shouldReduceMotion
                                 ? false
@@ -845,11 +836,6 @@ function AdminDashboard() {
                                 damping: 32,
                               },
                               backgroundColor: { duration: 2 },
-                              layout: {
-                                type: "spring",
-                                stiffness: 420,
-                                damping: 34,
-                              },
                             }}
                             className="transition-colors hover:bg-white/[0.025]"
                           >

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Search } from "lucide-react";
 import { cn } from "../../../shared/ui/cn";
@@ -6,12 +6,15 @@ import { cn } from "../../../shared/ui/cn";
 function ChatSidebar({
   isMobileConversationOpen,
   isSocketConnected,
+  isUnreadSummaryError,
+  isUserListError,
+  isUserListPending,
+  onRetryUnreadSummary,
+  onRetryUserList,
   onSelectUser,
   unreadCountByPeer,
-  unreadSummaryQuery,
   user,
   userList,
-  userListQuery,
   selectedUserId,
 }) {
   const [search, setSearch] = useState("");
@@ -27,7 +30,7 @@ function ChatSidebar({
     <aside
       aria-label="Danh sách liên hệ"
       className={cn(
-        "min-h-0 flex-col overflow-hidden border-white/10 bg-surface/75 backdrop-blur-xl lg:rounded-[1.65rem] lg:border lg:shadow-panel",
+        "min-h-0 flex-col overflow-hidden border-white/10 bg-surface/75 backdrop-blur-none lg:rounded-[1.65rem] lg:border lg:shadow-panel lg:backdrop-blur-md",
         isMobileConversationOpen ? "hidden lg:flex" : "flex",
       )}
     >
@@ -47,7 +50,7 @@ function ChatSidebar({
 
       <div className="flex items-center justify-between px-5 pb-3 pt-6 lg:px-6">
         <h2 className="text-sm font-bold tracking-[-0.02em]">Liên hệ</h2>
-        {!userListQuery.isPending && (
+        {!isUserListPending && (
           <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] font-medium text-muted">
             {userList.length.toString().padStart(2, "0")}
           </span>
@@ -86,19 +89,19 @@ function ChatSidebar({
         aria-label="Danh sách người dùng"
         className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 pb-5 lg:px-4"
       >
-        {userListQuery.isPending && (
+        {isUserListPending && (
           <li className="space-y-2 px-2 py-3" role="status">
             <span className="block h-11 animate-pulse rounded-xl bg-white/[0.05] motion-reduce:animate-none" />
             <span className="block h-11 animate-pulse rounded-xl bg-white/[0.05] motion-reduce:animate-none" />
             <span className="sr-only">Đang tải danh sách người dùng</span>
           </li>
         )}
-        {userListQuery.isError && (
+        {isUserListError && (
           <li className="px-2 py-3 text-sm text-danger" role="alert">
             <p>Không thể tải danh sách người dùng.</p>
             <button
               type="button"
-              onClick={() => userListQuery.refetch()}
+              onClick={onRetryUserList}
               className="mt-2 font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
             >
               Thử lại
@@ -149,9 +152,7 @@ function ChatSidebar({
                   <span
                     className={cn(
                       "absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-surface",
-                      isOnline
-                        ? "animate-pulse bg-success motion-reduce:animate-none"
-                        : "bg-muted/65",
+                      isOnline ? "bg-success" : "bg-muted/65",
                     )}
                   />
                 </span>
@@ -176,20 +177,20 @@ function ChatSidebar({
             </li>
           );
         })}
-        {unreadSummaryQuery.isError && (
+        {isUnreadSummaryError && (
           <li className="px-2 py-3 text-sm text-danger" role="alert">
             <p>Không thể tải số tin nhắn chưa đọc.</p>
             <button
               type="button"
-              onClick={() => unreadSummaryQuery.refetch()}
+              onClick={onRetryUnreadSummary}
               className="mt-2 font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
             >
               Thử lại
             </button>
           </li>
         )}
-        {!userListQuery.isPending &&
-          !userListQuery.isError &&
+        {!isUserListPending &&
+          !isUserListError &&
           filteredUsers.length === 0 && (
             <li className="px-2 py-3 text-sm text-muted">
               {userList.length === 0
@@ -202,4 +203,4 @@ function ChatSidebar({
   );
 }
 
-export default ChatSidebar;
+export default memo(ChatSidebar);

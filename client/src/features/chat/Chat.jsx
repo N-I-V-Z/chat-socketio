@@ -36,6 +36,7 @@ import useChatRealtimeMessages from "./hooks/useChatRealtimeMessages";
 import { useToast } from "../../shared/ui/ToastProvider";
 
 const EMPTY_MESSAGES = [];
+const EMPTY_USERS = [];
 const SCROLL_EDGE_PX = 72;
 const BOTTOM_THRESHOLD_PX = 96;
 
@@ -159,7 +160,7 @@ const Chat = () => {
     hasPreviousPage,
     isFetchingPreviousPage,
   } = messagesQuery;
-  const userList = userListQuery.data || [];
+  const userList = userListQuery.data || EMPTY_USERS;
   const messages = useMemo(
     () =>
       messagesQuery.data?.pages.flatMap((page) =>
@@ -205,6 +206,10 @@ const Chat = () => {
     (listedUser) => Number(listedUser.userId) === normalizedReceiverId,
   );
   const selectedUserName = selectedUser?.userName || "Cuộc trò chuyện";
+  const selectUser = useCallback((userId) => {
+    setReceiverId(userId);
+    setIsMobileConversationOpen(true);
+  }, []);
 
   const loadOlderMessages = useCallback(() => {
     const container = messageListRef.current;
@@ -593,27 +598,31 @@ const Chat = () => {
         <ChatSidebar
           isMobileConversationOpen={isMobileConversationOpen}
           isSocketConnected={isSocketConnected}
-          onSelectUser={(userId) => {
-            setReceiverId(userId);
-            setIsMobileConversationOpen(true);
-          }}
+          isUnreadSummaryError={unreadSummaryQuery.isError}
+          isUserListError={userListQuery.isError}
+          isUserListPending={userListQuery.isPending}
+          onRetryUnreadSummary={unreadSummaryQuery.refetch}
+          onRetryUserList={userListQuery.refetch}
+          onSelectUser={selectUser}
           unreadCountByPeer={unreadCountByPeer}
-          unreadSummaryQuery={unreadSummaryQuery}
           user={user}
           userList={userList}
-          userListQuery={userListQuery}
           selectedUserId={normalizedReceiverId}
         />
 
         <ChatConversation
           currentUserId={currentUserId}
           directConversationQuery={directConversationQuery}
+          conversationId={conversationId}
           hasValidConversationId={hasValidConversationId}
           hasValidReceiver={hasValidReceiver}
           isMobileConversationOpen={isMobileConversationOpen}
           isSocketConnected={isSocketConnected}
           latestSeenMessageId={latestSeenMessageId}
           loadOlderMessages={loadOlderMessages}
+          isFetchingPreviousPage={messagesQuery.isFetchingPreviousPage}
+          isFetchPreviousPageError={messagesQuery.isFetchPreviousPageError}
+          isMessagesPending={messagesQuery.isPending}
           message={message}
           messageGroups={messageGroups}
           messageListRef={messageListRef}

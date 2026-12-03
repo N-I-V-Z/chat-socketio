@@ -1,20 +1,51 @@
-import React from "react";
+import React, { memo, useEffect, useMemo, useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { formatMessageTime, toValidDate } from "../utils/messageDateFormat";
 
 function MessageList({
   currentUserId,
-  directConversationQuery,
+  hasMessages,
+  isDirectConversationPending,
+  isDirectConversationSuccess,
+  isFetchingPreviousPage,
+  isFetchPreviousPageError,
+  isMessagesPending,
   loadOlderMessages,
   messageGroups,
   messageListRef,
-  messages,
-  messagesQuery,
   onScroll,
   selectedUserName,
   latestSeenMessageId,
 }) {
   const shouldReduceMotion = useReducedMotion();
+  const hasLoadedMessagesRef = useRef(false);
+  const latestMessageIdRef = useRef(0);
+  const animatingMessageIds = useMemo(() => {
+    if (!hasLoadedMessagesRef.current) return new Set();
+    return new Set(
+      messageGroups
+        .flatMap((group) => group.messages)
+        .map((message) => Number(message.MessageId))
+        .filter(
+          (messageId) =>
+            Number.isSafeInteger(messageId) &&
+            messageId > latestMessageIdRef.current,
+        ),
+    );
+  }, [messageGroups]);
+
+  useEffect(() => {
+    const messageIds = messageGroups
+      .flatMap((group) => group.messages)
+      .map((message) => Number(message.MessageId))
+      .filter(Number.isSafeInteger);
+    if (messageIds.length === 0) return;
+    latestMessageIdRef.current = messageIds.reduce(
+      (latestMessageId, messageId) => Math.max(latestMessageId, messageId),
+      latestMessageIdRef.current,
+    );
+    hasLoadedMessagesRef.current = true;
+  }, [messageGroups]);
 
   return (
     <div
@@ -26,12 +57,12 @@ function MessageList({
       aria-live="polite"
       aria-relevant="additions"
     >
-      {messagesQuery.isFetchingPreviousPage && (
+      {isFetchingPreviousPage && (
         <div className="py-2 text-center text-xs text-muted" role="status">
           Đang tải tin nhắn cũ hơn...
         </div>
       )}
-      {messagesQuery.isFetchPreviousPageError && (
+      {isFetchPreviousPageError && (
         <div
           className="flex items-center justify-center gap-2 py-2 text-sm text-danger"
           role="alert"
@@ -46,26 +77,24 @@ function MessageList({
           </button>
         </div>
       )}
-      {(directConversationQuery.isPending ||
-        (directConversationQuery.isSuccess && messagesQuery.isPending)) && (
+      {(isDirectConversationPending ||
+        (isDirectConversationSuccess && isMessagesPending)) && (
         <div className="space-y-3" role="status">
           <span className="block h-10 w-2/3 animate-pulse rounded-2xl bg-surface-muted motion-reduce:animate-none" />
           <span className="ml-auto block h-10 w-1/2 animate-pulse rounded-2xl bg-accent/10 motion-reduce:animate-none" />
           <span className="sr-only">Đang tải tin nhắn</span>
         </div>
       )}
-      {!messagesQuery.isPending &&
-        directConversationQuery.isSuccess &&
-        messages.length === 0 && (
-          <div className="grid min-h-full place-items-center py-10 text-center">
-            <div className="max-w-sm">
-              <p className="text-base font-bold">Chưa có tin nhắn</p>
-              <p className="mt-2 text-sm leading-6 text-muted">
-                Gửi lời chào đầu tiên để bắt đầu cuộc trò chuyện.
-              </p>
-            </div>
+      {!isMessagesPending && isDirectConversationSuccess && !hasMessages && (
+        <div className="grid min-h-full place-items-center py-10 text-center">
+          <div className="max-w-sm">
+            <p className="text-base font-bold">Chưa có tin nhắn</p>
+            <p className="mt-2 text-sm leading-6 text-muted">
+              Gửi lời chào đầu tiên để bắt đầu cuộc trò chuyện.
+            </p>
           </div>
-        )}
+        </div>
+      )}
       {messageGroups.map((group) => (
         <React.Fragment key={group.key}>
           <div
@@ -100,7 +129,8 @@ function MessageList({
                 data-message-id={msg.MessageId}
                 data-message-cluster-last={!sameAsNext || undefined}
                 initial={
-                  shouldReduceMotion
+                  shouldReduceMotion ||
+                  !animatingMessageIds.has(Number(msg.MessageId))
                     ? false
                     : { opacity: 0, y: 12, scale: 0.96 }
                 }
@@ -143,4 +173,4 @@ function MessageList({
   );
 }
 
-export default MessageList;
+export default memo(MessageList);
