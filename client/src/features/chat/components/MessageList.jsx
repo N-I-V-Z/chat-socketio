@@ -2,6 +2,76 @@ import React, { memo, useEffect, useMemo, useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { formatMessageTime, toValidDate } from "../utils/messageDateFormat";
 
+function MessageItem({
+  currentUserId,
+  isAnimating,
+  isLatestSeen,
+  msg,
+  sameAsNext,
+  sameAsPrevious,
+  shouldReduceMotion,
+}) {
+  const isSent = Number(msg.senderId) === currentUserId;
+  const date = toValidDate(msg.Timestamp);
+  const time = formatMessageTime(msg.Timestamp);
+
+  return (
+    <motion.div
+      data-chat-message
+      data-message-id={msg.MessageId}
+      data-message-cluster-last={!sameAsNext || undefined}
+      initial={
+        shouldReduceMotion || !isAnimating
+          ? false
+          : { opacity: 0, y: 12, scale: 0.96 }
+      }
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={
+        shouldReduceMotion
+          ? { duration: 0 }
+          : { type: "spring", stiffness: 440, damping: 30 }
+      }
+      className={`flex ${isSent ? "justify-end" : "justify-start"} ${sameAsPrevious ? "-mt-2" : ""}`}
+    >
+      <div className="flex max-w-[85%] flex-col sm:max-w-[68%]">
+        <p
+          className={[
+            "whitespace-pre-wrap break-words rounded-[1.25rem] border px-4 py-2.5 text-sm leading-6 shadow-[0_12px_30px_-24px_rgba(0,0,0,0.9)]",
+            isSent
+              ? `border-cyan-100/10 bg-gradient-to-br from-cyan-500 via-blue-500 to-indigo-500 text-white ${!sameAsNext ? "rounded-br-md" : ""}`
+              : `border-white/[0.07] bg-white/[0.055] text-ink ${!sameAsNext ? "rounded-bl-md" : ""}`,
+          ].join(" ")}
+        >
+          {msg.message}
+        </p>
+        {(time || isLatestSeen) && (
+          <div
+            className={`mt-1 flex items-center gap-2 font-mono text-[10px] tabular-nums text-muted ${isSent ? "justify-end" : "justify-start"}`}
+          >
+            {time && date && <time dateTime={date.toISOString()}>{time}</time>}
+            {isLatestSeen && <span>Đã xem</span>}
+          </div>
+        )}
+      </div>
+    </motion.div>
+  );
+}
+
+const MemoizedMessageItem = memo(
+  MessageItem,
+  (previous, next) =>
+    previous.currentUserId === next.currentUserId &&
+    previous.isAnimating === next.isAnimating &&
+    previous.isLatestSeen === next.isLatestSeen &&
+    previous.sameAsNext === next.sameAsNext &&
+    previous.sameAsPrevious === next.sameAsPrevious &&
+    previous.shouldReduceMotion === next.shouldReduceMotion &&
+    previous.msg.MessageId === next.msg.MessageId &&
+    previous.msg.senderId === next.msg.senderId &&
+    previous.msg.message === next.msg.message &&
+    previous.msg.Timestamp === next.msg.Timestamp,
+);
+
 function MessageList({
   currentUserId,
   hasMessages,
@@ -108,7 +178,6 @@ function MessageList({
             </span>
           </div>
           {group.messages.map((msg, index) => {
-            const isSent = Number(msg.senderId) === currentUserId;
             const previousMessage = group.messages[index - 1];
             const nextMessage = group.messages[index + 1];
             const sameAsPrevious =
@@ -117,54 +186,21 @@ function MessageList({
             const sameAsNext =
               nextMessage &&
               Number(nextMessage.senderId) === Number(msg.senderId);
-            const date = toValidDate(msg.Timestamp);
-            const time = formatMessageTime(msg.Timestamp);
             const isLatestSeen =
-              isSent && Number(msg.MessageId) === latestSeenMessageId;
+              Number(msg.senderId) === currentUserId &&
+              Number(msg.MessageId) === latestSeenMessageId;
 
             return (
-              <motion.div
+              <MemoizedMessageItem
                 key={msg.MessageId ?? `${msg.senderId}-${index}`}
-                data-chat-message
-                data-message-id={msg.MessageId}
-                data-message-cluster-last={!sameAsNext || undefined}
-                initial={
-                  shouldReduceMotion ||
-                  !animatingMessageIds.has(Number(msg.MessageId))
-                    ? false
-                    : { opacity: 0, y: 12, scale: 0.96 }
-                }
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={
-                  shouldReduceMotion
-                    ? { duration: 0 }
-                    : { type: "spring", stiffness: 440, damping: 30 }
-                }
-                className={`flex ${isSent ? "justify-end" : "justify-start"} ${sameAsPrevious ? "-mt-2" : ""}`}
-              >
-                <div className="flex max-w-[85%] flex-col sm:max-w-[68%]">
-                  <p
-                    className={[
-                      "whitespace-pre-wrap break-words rounded-[1.25rem] border px-4 py-2.5 text-sm leading-6 shadow-[0_12px_30px_-24px_rgba(0,0,0,0.9)]",
-                      isSent
-                        ? `border-cyan-100/10 bg-gradient-to-br from-cyan-500 via-blue-500 to-indigo-500 text-white ${!sameAsNext ? "rounded-br-md" : ""}`
-                        : `border-white/[0.07] bg-white/[0.055] text-ink ${!sameAsNext ? "rounded-bl-md" : ""}`,
-                    ].join(" ")}
-                  >
-                    {msg.message}
-                  </p>
-                  {(time || isLatestSeen) && (
-                    <div
-                      className={`mt-1 flex items-center gap-2 font-mono text-[10px] tabular-nums text-muted ${isSent ? "justify-end" : "justify-start"}`}
-                    >
-                      {time && date && (
-                        <time dateTime={date.toISOString()}>{time}</time>
-                      )}
-                      {isLatestSeen && <span>Đã xem</span>}
-                    </div>
-                  )}
-                </div>
-              </motion.div>
+                currentUserId={currentUserId}
+                isAnimating={animatingMessageIds.has(Number(msg.MessageId))}
+                isLatestSeen={isLatestSeen}
+                msg={msg}
+                sameAsNext={sameAsNext}
+                sameAsPrevious={sameAsPrevious}
+                shouldReduceMotion={shouldReduceMotion}
+              />
             );
           })}
         </React.Fragment>

@@ -7,30 +7,30 @@ import MessageList from "./MessageList";
 function ChatConversation({
   currentUserId,
   directConversationQuery,
+  draftKey,
+  draftsRef,
+  draftRestore,
   conversationId,
   hasValidConversationId,
   hasValidReceiver,
   isMobileConversationOpen,
   isSocketConnected,
+  isSendingMessage,
   latestSeenMessageId,
   loadOlderMessages,
   isFetchingPreviousPage,
   isFetchPreviousPageError,
   isMessagesPending,
-  message,
   messageGroups,
   messageListRef,
   messages,
   messagesQuery,
   onBack,
-  onMessageChange,
-  onMessageKeyDown,
   onMessageListScroll,
   onRequestCall,
   onSendMessage,
   selectedUser,
   selectedUserName,
-  sendMessageMutation,
 }) {
   return (
     <section
@@ -179,12 +179,13 @@ function ChatConversation({
             latestSeenMessageId={latestSeenMessageId}
           />
           <ChatInput
+            key={draftKey}
             canSend={hasValidConversationId}
-            isSending={sendMessageMutation.isPending}
-            message={message}
-            onChange={onMessageChange}
-            onKeyDown={onMessageKeyDown}
-            onSend={onSendMessage}
+            draftKey={draftKey}
+            draftsRef={draftsRef}
+            draftRestore={draftRestore}
+            isSending={isSendingMessage}
+            onSendMessage={onSendMessage}
           />
         </>
       ) : (

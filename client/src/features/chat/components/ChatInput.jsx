@@ -1,18 +1,33 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 import { ArrowUpRight } from "lucide-react";
 import Button from "../../../shared/ui/Button";
 
 function ChatInput({
   canSend,
+  draftKey,
+  draftsRef,
+  draftRestore,
   isSending,
-  message,
-  onChange,
-  onKeyDown,
-  onSend,
+  onSendMessage,
 }) {
   const textareaRef = useRef(null);
+  const observedRestoreIdRef = useRef(draftRestore?.id || 0);
+  const [message, setMessage] = useState(
+    () => draftsRef.current[draftKey] || "",
+  );
   const shouldReduceMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (!draftRestore || draftRestore.id <= observedRestoreIdRef.current) {
+      return;
+    }
+
+    observedRestoreIdRef.current = draftRestore.id;
+    if (draftRestore.key === draftKey) {
+      setMessage(draftRestore.value);
+    }
+  }, [draftKey, draftRestore]);
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
@@ -23,13 +38,31 @@ function ChatInput({
     textarea.style.overflowY = textarea.scrollHeight > 128 ? "auto" : "hidden";
   }, [message]);
 
+  const handleChange = (event) => {
+    const nextMessage = event.target.value;
+    setMessage(nextMessage);
+    draftsRef.current[draftKey] = nextMessage;
+  };
+
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    if (onSendMessage(message)) {
+      setMessage("");
+      draftsRef.current[draftKey] = "";
+    }
+  };
+
+  const handleKeyDown = (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      handleSubmit(event);
+    }
+  };
+
   return (
     <form
       className="border-t border-white/[0.08] bg-surface/65 p-3 backdrop-blur-none sm:px-6 sm:py-4 sm:backdrop-blur-sm xl:px-8"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSend();
-      }}
+      onSubmit={handleSubmit}
     >
       <div className="flex items-end gap-2">
         <label
@@ -47,8 +80,8 @@ function ChatInput({
             id="chat-message"
             rows={1}
             value={message}
-            onChange={onChange}
-            onKeyDown={onKeyDown}
+            onChange={handleChange}
+            onKeyDown={handleKeyDown}
             placeholder="Nhập tin nhắn..."
             className="max-h-32 min-h-10 w-full resize-none overflow-hidden bg-transparent px-2 py-2 text-sm leading-6 text-ink placeholder:text-muted focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
           />

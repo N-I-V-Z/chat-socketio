@@ -355,6 +355,27 @@ test("sends through the conversation API and keeps one composer focus ring", asy
   );
 });
 
+test("restores the draft when a message send fails", async () => {
+  api.post.mockRejectedValueOnce(new Error("network unavailable"));
+
+  renderChat();
+  fireEvent.click(await screen.findByRole("button", { name: "member" }));
+  await screen.findByText("Tin nhắn của tôi");
+
+  const textarea = await screen.findByLabelText("Tin nhắn mới");
+  fireEvent.change(textarea, {
+    target: { value: "Please retry this message" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));
+
+  await waitFor(() => {
+    expect(textarea).toHaveValue("Please retry this message");
+    expect(
+      screen.getByText("Tin nhắn chưa được gửi. Vui lòng thử lại."),
+    ).toBeInTheDocument();
+  });
+});
+
 test("keeps a draft with its recipient when switching conversations", async () => {
   const originalGet = api.get.getMockImplementation();
   api.get.mockImplementation((path, options) =>
