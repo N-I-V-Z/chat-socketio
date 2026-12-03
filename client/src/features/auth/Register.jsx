@@ -1,11 +1,11 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import api from "../../shared/api/client";
+import { ArrowRight } from "lucide-react";
 import AuthLayout from "./AuthLayout";
 import Button from "../../shared/ui/Button";
 import TextField from "../../shared/ui/TextField";
 import { useToast } from "../../shared/ui/ToastProvider";
-import { IoArrowForwardOutline } from "react-icons/io5";
 
 function Register() {
   const [userName, setUserName] = useState("");
@@ -124,9 +124,10 @@ function Register() {
               {isSubmitting ? "Đang tạo tài khoản..." : "Tạo tài khoản"}
             </span>
             {!isSubmitting && (
-              <IoArrowForwardOutline
+              <ArrowRight
                 aria-hidden="true"
                 className="size-4 transition-transform group-hover:translate-x-0.5"
+                strokeWidth={1.8}
               />
             )}
           </Button>
@@ -144,7 +145,7 @@ function Register() {
         Đã có tài khoản?{" "}
         <Link
           to="/"
-          className="font-semibold text-accent underline-offset-4 hover:underline"
+          className="rounded-sm font-semibold text-cyan-200 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         >
           Đăng nhập
         </Link>
