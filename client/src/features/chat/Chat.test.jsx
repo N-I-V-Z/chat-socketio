@@ -522,6 +522,35 @@ test("shows the unread count beside the matching contact", async () => {
   );
 });
 
+test("filters contacts locally while preserving the original contact list", async () => {
+  const originalGet = api.get.getMockImplementation();
+  api.get.mockImplementation((path, options) =>
+    path === "/api/v1/users"
+      ? Promise.resolve({
+          data: {
+            data: [
+              { userId: 9, userName: "member" },
+              { userId: 10, userName: "second" },
+            ],
+          },
+        })
+      : originalGet(path, options),
+  );
+
+  renderChat();
+  await screen.findByRole("button", { name: "member" });
+  const search = await screen.findByRole("searchbox", {
+    name: "Tìm kiếm liên hệ",
+  });
+  fireEvent.change(search, { target: { value: "sec" } });
+
+  expect(screen.getByRole("button", { name: "second" })).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "member" }),
+  ).not.toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledWith("/api/v1/users");
+});
+
 test("marks the highest visible message read once after a short debounce", async () => {
   renderChat();
   fireEvent.click(await screen.findByRole("button", { name: /member/ }));
@@ -649,4 +678,58 @@ test("groups dated messages and leaves legacy null timestamps without a clock", 
   expect(screen.getByText("Tin nhắn cũ").parentElement).not.toHaveTextContent(
     /08:05/,
   );
+});
+
+test("only rounds the tail corner on the last message from a sender", async () => {
+  const timestamp = new Date("2026-01-02T03:04:05Z").toISOString();
+  api.get.mockImplementation((path) =>
+    Promise.resolve({
+      data: {
+        data:
+          path === "/api/v1/users"
+            ? [{ userId: 9, userName: "member" }]
+            : path === "/api/v1/conversations/unread-summary"
+              ? []
+              : {
+                  items: [
+                    {
+                      MessageId: 1,
+                      ConversationId: 55,
+                      SenderId: 7,
+                      MessageText: "Tin nhắn đầu",
+                      Timestamp: timestamp,
+                      readReceipts: [],
+                    },
+                    {
+                      MessageId: 2,
+                      ConversationId: 55,
+                      SenderId: 7,
+                      MessageText: "Tin nhắn cuối",
+                      Timestamp: timestamp,
+                      readReceipts: [],
+                    },
+                    {
+                      MessageId: 3,
+                      ConversationId: 55,
+                      SenderId: 9,
+                      MessageText: "Tin nhắn phản hồi",
+                      Timestamp: timestamp,
+                      readReceipts: [],
+                    },
+                  ],
+                  hasMore: false,
+                  nextCursor: null,
+                },
+      },
+    }),
+  );
+
+  renderChat();
+  fireEvent.click(await screen.findByRole("button", { name: "member" }));
+
+  expect(await screen.findByText("Tin nhắn đầu")).not.toHaveClass(
+    "rounded-br-md",
+  );
+  expect(screen.getByText("Tin nhắn cuối")).toHaveClass("rounded-br-md");
+  expect(screen.getByText("Tin nhắn phản hồi")).toHaveClass("rounded-bl-md");
 });

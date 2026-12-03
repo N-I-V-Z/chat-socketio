@@ -588,8 +588,8 @@ const Chat = () => {
   };
 
   return (
-    <main className="h-full min-h-0 bg-canvas text-ink">
-      <div className="mx-auto grid h-full min-h-0 max-w-[1600px] grid-cols-1 grid-rows-1 gap-0 lg:grid-cols-[21rem_minmax(0,1fr)] lg:gap-5 lg:p-5 xl:p-7">
+    <main className="h-full min-h-0 bg-transparent text-ink">
+      <div className="mx-auto grid h-full min-h-0 max-w-[1640px] grid-cols-1 grid-rows-1 gap-0 lg:grid-cols-[21rem_minmax(0,1fr)] lg:gap-4 lg:p-4 xl:gap-5 xl:p-6">
         <ChatSidebar
           isMobileConversationOpen={isMobileConversationOpen}
           isSocketConnected={isSocketConnected}
