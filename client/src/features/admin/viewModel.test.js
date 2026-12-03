@@ -16,6 +16,7 @@ test("prepares one audit record for both mobile and desktop views", () => {
     occurredAtLabel: "Không xác định",
     actorName: "ID 7",
     targetLabel: "ID 9",
-    outcome: { label: "Thất bại", className: "font-semibold text-danger" },
   });
+  expect(item.outcome.label).toBe("Thất bại");
+  expect(item.outcome.className).toContain("text-danger");
 });

@@ -5,6 +5,8 @@ const requireAdmin = require("../middleware/requireAdmin");
 
 router.use(requireAccessToken, requireAdmin);
 router.get("/users", adminController.getUsers);
+router.get("/stats", adminController.getDashboardStats);
+router.get("/logs/updates", adminController.getAuditLogUpdates);
 router.get("/logs", adminController.getAuditLogs);
 router.patch("/users/:userId/status", adminController.setUserStatus);
 

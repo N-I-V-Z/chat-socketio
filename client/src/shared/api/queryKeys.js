@@ -10,9 +10,11 @@ export const queryKeys = {
   unreadSummary: (userId) => ["conversation-unread", Number(userId)],
   conversation: (conversationId) => ["conversation", Number(conversationId)],
   adminUsers: ["admin", "users"],
+  adminStats: ["admin", "stats"],
   adminLogs: (page, pageSize, eventType) => [
     "admin",
     "logs",
     { page, pageSize, eventType: eventType || null },
   ],
+  adminLogUpdates: ["admin", "log-updates"],
 };

@@ -20,6 +20,16 @@ function parseInteger(
   return parsed;
 }
 
+function parseEventType(value) {
+  if (
+    value !== undefined &&
+    !Object.values(auditLogService.EVENT_TYPES).includes(value)
+  ) {
+    throw httpError(400, "INVALID_EVENT_TYPE", "Unsupported audit event type");
+  }
+  return value;
+}
+
 const getUsers = asyncHandler(async (req, res) => {
   await auditLogService.recordEvent({
     eventType: auditLogService.EVENT_TYPES.ADMIN_USERS_VIEWED,
@@ -33,19 +43,14 @@ const getUsers = asyncHandler(async (req, res) => {
 const getAuditLogs = asyncHandler(async (req, res) => {
   const page = parseInteger(req.query?.page, 1, 1);
   const pageSize = parseInteger(req.query?.pageSize, 25, 1, 100);
-  const eventType = req.query?.eventType;
-  if (
-    eventType !== undefined &&
-    !Object.values(auditLogService.EVENT_TYPES).includes(eventType)
-  ) {
-    throw httpError(400, "INVALID_EVENT_TYPE", "Unsupported audit event type");
+  const eventType = parseEventType(req.query?.eventType);
+  if (req.query?.recordView !== "false") {
+    await auditLogService.recordEvent({
+      eventType: auditLogService.EVENT_TYPES.ADMIN_AUDIT_LOGS_VIEWED,
+      actorUserId: req.auth.userId,
+      actorUserName: req.auth.userName,
+    });
   }
-
-  await auditLogService.recordEvent({
-    eventType: auditLogService.EVENT_TYPES.ADMIN_AUDIT_LOGS_VIEWED,
-    actorUserId: req.auth.userId,
-    actorUserName: req.auth.userName,
-  });
   const logs = await adminService.getAuditLogs({ page, pageSize, eventType });
   success(res, {
     ...logs,
@@ -54,8 +59,21 @@ const getAuditLogs = asyncHandler(async (req, res) => {
   });
 });
 
+const getAuditLogUpdates = asyncHandler(async (req, res) => {
+  const afterEventId = parseInteger(req.query?.afterEventId, 0, 0);
+  const logs = await adminService.getAuditLogUpdates({
+    afterEventId,
+  });
+  success(res, logs);
+});
+
 module.exports = {
+  getAuditLogUpdates,
   getAuditLogs,
+  getDashboardStats: asyncHandler(async (_req, res) => {
+    const stats = await adminService.getDashboardStats();
+    success(res, stats);
+  }),
   getUsers,
   setUserStatus: asyncHandler(async (req, res) => {
     const userId = parseUserId(req.params.userId);

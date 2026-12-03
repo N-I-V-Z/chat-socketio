@@ -16,7 +16,7 @@ The client is a Vietnamese messaging product with a dark luxury glass direction.
 - Chat: contacts and the selected conversation form the main hierarchy. Keep current peer, message/read state, connection state, call state, and presence easy to distinguish. Long text must wrap without horizontal scrolling.
 - Presence: pair status color with text. A breathing green indicator marks online; unread state remains separately legible.
 - Video calls: the remote camera owns the main stage. Keep local and remote video elements mounted while switching the local preview size.
-- Admin: expose user and audit information with consistent badges, responsive tables/cards, accurate KPI totals, and explicit loading, empty, and error states.
+- Admin: expose user and audit information with consistent badges, responsive tables/cards, accurate KPI totals, and explicit loading, empty, and error states. Poll incremental audit metadata every 10 seconds only while the first audit page is open; background refreshes do not create view events.
 
 ## Implementation rules
 

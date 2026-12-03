@@ -33,12 +33,24 @@ export function getActorName(log) {
 
 export function getOutcomeLabel(outcome) {
   if (outcome === "failure") {
-    return { label: "Thất bại", className: "font-semibold text-danger" };
+    return {
+      label: "Thất bại",
+      className:
+        "inline-flex min-h-7 items-center rounded-full border border-danger/20 bg-danger/[0.06] px-2.5 text-xs font-semibold text-danger",
+    };
   }
   if (outcome === "success") {
-    return { label: "Thành công", className: "font-semibold text-success" };
+    return {
+      label: "Thành công",
+      className:
+        "inline-flex min-h-7 items-center rounded-full border border-success/20 bg-success/[0.06] px-2.5 text-xs font-semibold text-success",
+    };
   }
-  return { label: "Không rõ", className: "text-muted" };
+  return {
+    label: "Không rõ",
+    className:
+      "inline-flex min-h-7 items-center rounded-full border border-white/[0.08] bg-white/[0.035] px-2.5 text-xs font-medium text-muted",
+  };
 }
 
 export function toAuditItem(log) {
