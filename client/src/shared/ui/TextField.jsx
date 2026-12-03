@@ -18,11 +18,13 @@ function TextField({ id, label, hint, error, className = "", ...inputProps }) {
         aria-describedby={describedBy || undefined}
         aria-invalid={error ? true : undefined}
         className={[
-          "min-h-12 w-full rounded-[0.625rem] border border-line bg-surface px-4 py-3",
+          "min-h-12 w-full rounded-xl border border-white/10 bg-white/[0.035] px-4 py-3",
           "text-sm text-ink placeholder:text-muted/80",
           "transition duration-200 ease-premium",
-          "focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25",
-          error ? "border-danger focus:border-danger focus:ring-danger/20" : "",
+          "focus:border-cyan-400/40 focus:outline-none focus:ring-2 focus:ring-cyan-500/25 focus:shadow-[0_0_24px_-12px_rgba(6,182,212,0.65)]",
+          error
+            ? "border-danger/60 focus:border-danger focus:ring-danger/20"
+            : "",
         ]
           .filter(Boolean)
           .join(" ")}

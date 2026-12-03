@@ -2,11 +2,13 @@ import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { useQueryClient } from "@tanstack/react-query";
-import { CiLogout } from "react-icons/ci";
+import { motion, useReducedMotion } from "framer-motion";
 import {
-  IoChatbubblesOutline,
-  IoShieldCheckmarkOutline,
-} from "react-icons/io5";
+  LogOut,
+  MessageCircle,
+  MessagesSquare,
+  ShieldCheck,
+} from "lucide-react";
 import api, { clearAccessToken } from "../api/client";
 import { logout } from "../../features/auth/store/actions/authAction";
 import Button from "../ui/Button";
@@ -20,16 +22,17 @@ function AuthenticatedLayout() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const user = useSelector((state) => state.auth.user);
+  const shouldReduceMotion = useReducedMotion();
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const destinations = [
-    { to: "/chat", label: "Tin nhắn", Icon: IoChatbubblesOutline },
+    { to: "/chat", label: "Tin nhắn", Icon: MessagesSquare },
   ];
 
   if (user?.role === "admin") {
     destinations.push({
       to: "/admin",
       label: "Quản trị",
-      Icon: IoShieldCheckmarkOutline,
+      Icon: ShieldCheck,
     });
   }
 
@@ -50,8 +53,8 @@ function AuthenticatedLayout() {
 
   const desktopLinkClass = ({ isActive }) =>
     cn(
-      "grid size-11 place-items-center rounded-xl text-white/65 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white",
-      isActive && "bg-white/15 text-white",
+      "relative grid size-11 place-items-center rounded-xl text-white/65 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
+      isActive && "text-cyan-100",
     );
   const mobileLinkClass = ({ isActive }) =>
     cn(
@@ -61,7 +64,14 @@ function AuthenticatedLayout() {
   const userInitial = user?.userName?.slice(0, 1)?.toLocaleUpperCase() || "?";
 
   return (
-    <div className="grid h-dvh min-h-dvh grid-rows-[3.5rem_minmax(0,1fr)] overflow-hidden bg-canvas text-ink lg:grid-cols-[4.5rem_minmax(0,1fr)] lg:grid-rows-1">
+    <div className="relative isolate grid h-dvh min-h-dvh grid-rows-[3.5rem_minmax(0,1fr)] overflow-hidden bg-canvas text-ink lg:grid-cols-[5.25rem_minmax(0,1fr)] lg:grid-rows-1">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
+      >
+        <span className="ambient-orb -left-36 -top-32 size-96 bg-cyan-500/60" />
+        <span className="ambient-orb -right-36 top-1/4 size-[28rem] bg-indigo-500/45 [animation-delay:-8s]" />
+      </div>
       <a
         href="#main-content"
         className="fixed left-3 top-3 z-50 -translate-y-20 rounded-lg bg-surface px-4 py-3 text-sm font-semibold text-ink shadow-panel transition-transform focus:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
@@ -69,21 +79,25 @@ function AuthenticatedLayout() {
         Bỏ qua điều hướng
       </a>
 
-      <header className="flex items-center justify-between border-b border-line bg-surface px-4 lg:hidden">
+      <header className="flex items-center justify-between border-b border-white/[0.08] bg-surface/80 px-4 backdrop-blur-xl lg:hidden">
         <Link
           to="/chat"
           aria-label="Chat, trang tin nhắn"
-          className="flex min-h-11 items-center gap-2 rounded-lg text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="flex min-h-11 items-center gap-2 rounded-lg text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         >
-          <span className="grid size-9 place-items-center rounded-xl bg-accent text-accent-foreground">
-            <IoChatbubblesOutline aria-hidden="true" className="size-5" />
+          <span className="grid size-9 place-items-center rounded-xl border border-white/10 bg-white/[0.07] text-cyan-200">
+            <MessageCircle
+              aria-hidden="true"
+              className="size-5"
+              strokeWidth={1.8}
+            />
           </span>
           <span className="font-bold">Chat</span>
         </Link>
         <div className="flex items-center gap-2">
           <span
             aria-hidden="true"
-            className="grid size-8 place-items-center rounded-lg bg-surface-muted text-xs font-bold text-muted"
+            className="grid size-8 place-items-center rounded-xl border border-white/10 bg-white/[0.06] text-xs font-bold text-cyan-100"
           >
             {userInitial}
           </span>
@@ -94,19 +108,23 @@ function AuthenticatedLayout() {
             onClick={() => setLogoutDialogOpen(true)}
             className="size-10 min-h-10 rounded-lg px-2"
           >
-            <CiLogout aria-hidden="true" className="size-5" />
+            <LogOut aria-hidden="true" className="size-5" strokeWidth={1.8} />
           </Button>
         </div>
       </header>
 
-      <aside className="hidden h-dvh min-h-0 flex-col items-center bg-ink py-5 lg:flex">
+      <aside className="m-2 hidden h-[calc(100dvh-1rem)] min-h-0 flex-col items-center rounded-[1.5rem] border border-white/10 bg-surface/70 py-5 shadow-panel backdrop-blur-xl lg:flex">
         <Link
           to="/chat"
           aria-label="Chat, trang tin nhắn"
           title="Chat"
-          className="grid size-11 shrink-0 place-items-center rounded-xl bg-white text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          className="grid size-11 shrink-0 place-items-center rounded-xl border border-white/10 bg-gradient-to-br from-cyan-300 to-blue-500 text-slate-950 shadow-[0_8px_24px_-12px_rgba(6,182,212,0.9)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
-          <IoChatbubblesOutline aria-hidden="true" className="size-6" />
+          <MessageCircle
+            aria-hidden="true"
+            className="size-6"
+            strokeWidth={1.8}
+          />
         </Link>
 
         <nav
@@ -121,7 +139,36 @@ function AuthenticatedLayout() {
               title={label}
               className={desktopLinkClass}
             >
-              <Icon aria-hidden="true" className="size-5" />
+              {({ isActive }) => (
+                <>
+                  {isActive && (
+                    <motion.span
+                      layoutId="activeNavIndicator"
+                      className="absolute inset-0 rounded-xl bg-cyan-300/10 ring-1 ring-cyan-300/20"
+                      transition={
+                        shouldReduceMotion
+                          ? { duration: 0 }
+                          : { type: "spring", stiffness: 440, damping: 34 }
+                      }
+                    />
+                  )}
+                  <motion.span
+                    className="relative z-10 grid size-full place-items-center"
+                    whileHover={
+                      shouldReduceMotion
+                        ? undefined
+                        : { scale: 1.12, rotate: -3 }
+                    }
+                    transition={{ type: "spring", stiffness: 420, damping: 18 }}
+                  >
+                    <Icon
+                      aria-hidden="true"
+                      className="size-5"
+                      strokeWidth={1.8}
+                    />
+                  </motion.span>
+                </>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -130,7 +177,7 @@ function AuthenticatedLayout() {
           <span
             aria-label={`Đã đăng nhập với tên ${user?.userName || "người dùng"}`}
             title={user?.userName || "Tài khoản"}
-            className="grid size-10 place-items-center rounded-full bg-white/10 text-sm font-bold text-white"
+            className="grid size-10 place-items-center rounded-2xl border border-white/10 bg-white/[0.06] text-sm font-bold text-cyan-100"
           >
             {userInitial}
           </span>
@@ -141,7 +188,7 @@ function AuthenticatedLayout() {
             onClick={() => setLogoutDialogOpen(true)}
             className="size-11 min-h-11 rounded-xl px-2 text-white/65 hover:bg-white/10 hover:text-white focus-visible:ring-white"
           >
-            <CiLogout aria-hidden="true" className="size-5" />
+            <LogOut aria-hidden="true" className="size-5" strokeWidth={1.8} />
           </Button>
         </div>
       </aside>
@@ -156,7 +203,7 @@ function AuthenticatedLayout() {
 
       <nav
         aria-label="Điều hướng ứng dụng"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-surface/85 pb-[env(safe-area-inset-bottom)] shadow-[0_-16px_44px_-32px_rgba(0,0,0,0.9)] backdrop-blur-xl lg:hidden"
       >
         <div
           className={cn(
@@ -166,7 +213,7 @@ function AuthenticatedLayout() {
         >
           {destinations.map(({ to, label, Icon }) => (
             <NavLink key={to} to={to} className={mobileLinkClass}>
-              <Icon aria-hidden="true" className="size-5" />
+              <Icon aria-hidden="true" className="size-5" strokeWidth={1.8} />
               <span>{label}</span>
             </NavLink>
           ))}
