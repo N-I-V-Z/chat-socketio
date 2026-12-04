@@ -31,6 +31,13 @@ const rateLimited = new client.Counter({
   labelNames: ["kind"],
   registers: [register],
 });
+const fileStorageTimeToHeaders = new client.Histogram({
+  name: "chat_file_storage_time_to_headers_seconds",
+  help: "Time until File Storage Platform responds to an upload or download request",
+  labelNames: ["operation", "status"],
+  buckets: [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30],
+  registers: [register],
+});
 
 module.exports = {
   register,
@@ -39,4 +46,5 @@ module.exports = {
   kafkaLag,
   dependencyReady,
   rateLimited,
+  fileStorageTimeToHeaders,
 };

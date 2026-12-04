@@ -5,6 +5,13 @@ export async function listChatUsers() {
   return response.data.data;
 }
 
+export async function uploadAvatar(file) {
+  const response = await api.put("/api/v1/users/me/avatar", file, {
+    headers: { "Content-Type": file.type },
+  });
+  return response.data.data;
+}
+
 export async function getUnreadSummary() {
   const response = await api.get("/api/v1/conversations/unread-summary");
   return response.data.data;

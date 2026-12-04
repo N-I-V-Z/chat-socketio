@@ -21,7 +21,12 @@ test("API routes use resource paths and HTTP methods for reads and writes", () =
     "POST /refresh",
     "POST /logout",
   ]);
-  assert.deepEqual(routeSignatures(userRouter), ["GET /", "GET /me"]);
+  assert.deepEqual(routeSignatures(userRouter), [
+    "GET /",
+    "GET /me",
+    "PUT /me/avatar",
+    "GET /:userId/avatar",
+  ]);
   assert.deepEqual(routeSignatures(messageRouter), ["GET /", "POST /"]);
   assert.deepEqual(routeSignatures(conversationRouter), [
     "PUT /direct/:otherUserId",

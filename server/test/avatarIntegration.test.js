@@ -1,0 +1,136 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { PassThrough } = require("node:stream");
+const db = require("../models");
+const cacheService = require("../services/cacheService");
+const userService = require("../services/userService");
+const fileStorageService = require("../services/fileStorageService");
+
+test("avatar upload saves the ready file ID and private download streams its bytes", async () => {
+  const projectId = "11111111-1111-4111-8111-111111111111";
+  const fileId = "22222222-2222-4222-8222-222222222222";
+  const folderId = "33333333-3333-4333-8333-333333333333";
+  const originalFetch = global.fetch;
+  const originalFindByPk = db.Users.findByPk;
+  const originalInvalidate = cacheService.invalidate;
+  const previous = Object.fromEntries(
+    [
+      "FILE_STORAGE_API_BASE_URL",
+      "FILE_STORAGE_PROJECT_ID",
+      "FILE_STORAGE_API_KEY",
+      "FILE_STORAGE_AVATAR_FOLDER_NAME",
+    ].map((key) => [key, process.env[key]]),
+  );
+  process.env.FILE_STORAGE_API_BASE_URL = "https://storage.example.com/api/v1";
+  process.env.FILE_STORAGE_PROJECT_ID = projectId;
+  process.env.FILE_STORAGE_API_KEY = "secret-test-key";
+  process.env.FILE_STORAGE_AVATAR_FOLDER_NAME = "  ảnh dev  ";
+  const user = {
+    userId: 7,
+    userName: "member",
+    role: "user",
+    avatarFileId: null,
+    async update(values) {
+      Object.assign(this, values);
+    },
+  };
+  const requests = [];
+  global.fetch = async (url, options) => {
+    requests.push({ url, options });
+    assert.equal(options.headers.Authorization, "ApiKey secret-test-key");
+    assert.equal(options.redirect, "error");
+    if (options.method === "POST") {
+      assert.equal(
+        options.headers["X-Folder-Name"],
+        encodeURIComponent("ảnh dev"),
+      );
+      const parts = options.body.getAll("file");
+      assert.equal(parts.length, 1);
+      assert.equal(parts[0].type, "image/png");
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: { id: fileId, folderId, projectId, status: "ready" },
+        }),
+        {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }
+    return new Response(Buffer.from("image bytes"), {
+      headers: { "Content-Type": "image/png" },
+    });
+  };
+  db.Users.findByPk = async () => user;
+  cacheService.invalidate = async () => true;
+
+  try {
+    delete process.env.FILE_STORAGE_AVATAR_FOLDER_NAME;
+    await assert.rejects(
+      fileStorageService.uploadAvatar(Buffer.from("image bytes"), "image/png"),
+      { code: "FILE_STORAGE_NOT_CONFIGURED" },
+    );
+    process.env.FILE_STORAGE_AVATAR_FOLDER_NAME = "../prod";
+    await assert.rejects(
+      fileStorageService.uploadAvatar(Buffer.from("image bytes"), "image/png"),
+      { code: "FILE_STORAGE_NOT_CONFIGURED" },
+    );
+    assert.equal(requests.length, 0);
+    process.env.FILE_STORAGE_AVATAR_FOLDER_NAME = "  ảnh dev  ";
+    const saved = await userService.updateAvatar(
+      7,
+      Buffer.from("image bytes"),
+      "image/png",
+    );
+    assert.equal(saved.avatarFileId, fileId);
+    const response = new PassThrough();
+    const headers = {};
+    response.set = (values) => Object.assign(headers, values);
+    const chunks = [];
+    response.on("data", (chunk) => chunks.push(chunk));
+    const ended = new Promise((resolve) => response.on("end", resolve));
+    await userService.streamAvatar(7, response);
+    await ended;
+    assert.equal(Buffer.concat(chunks).toString(), "image bytes");
+    assert.equal(headers["Content-Type"], "image/png");
+    assert.equal(
+      headers["Cache-Control"],
+      "private, max-age=604800, immutable",
+    );
+    assert.equal(headers.ETag, `"${fileId}"`);
+    assert.equal(
+      requests[0].url,
+      `https://storage.example.com/api/v1/projects/${projectId}/files`,
+    );
+    assert.equal(
+      requests[1].url,
+      `https://storage.example.com/api/v1/projects/${projectId}/files/${fileId}/download`,
+    );
+    const conditionalResponse = {
+      headers: {},
+      set(values) {
+        Object.assign(this.headers, values);
+      },
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      end() {
+        this.ended = true;
+      },
+    };
+    await userService.streamAvatar(7, conditionalResponse, `"${fileId}"`);
+    assert.equal(conditionalResponse.statusCode, 304);
+    assert.equal(conditionalResponse.ended, true);
+    assert.equal(requests.length, 2);
+  } finally {
+    global.fetch = originalFetch;
+    db.Users.findByPk = originalFindByPk;
+    cacheService.invalidate = originalInvalidate;
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

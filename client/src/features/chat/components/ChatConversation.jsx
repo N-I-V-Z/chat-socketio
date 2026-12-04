@@ -3,6 +3,7 @@ import { cn } from "../../../shared/ui/cn";
 import Button from "../../../shared/ui/Button";
 import ChatInput from "./ChatInput";
 import MessageList from "./MessageList";
+import Avatar from "../../../shared/ui/Avatar";
 
 function ChatConversation({
   currentUserId,
@@ -59,7 +60,10 @@ function ChatConversation({
               aria-hidden="true"
               className="relative grid size-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-cyan-300/20 to-indigo-400/15 text-sm font-bold text-cyan-100"
             >
-              {selectedUser.userName?.slice(0, 1)?.toLocaleUpperCase() || "?"}
+              <Avatar
+                user={selectedUser}
+                className="absolute inset-0 rounded-2xl"
+              />
               <span
                 className={cn(
                   "absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-surface",

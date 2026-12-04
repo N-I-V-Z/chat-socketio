@@ -1,6 +1,13 @@
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Search } from "lucide-react";
+import { Camera, Search } from "lucide-react";
+import { useDispatch } from "react-redux";
+import { useQueryClient } from "@tanstack/react-query";
+import { login } from "../../auth/store/actions/authAction";
+import { uploadAvatar } from "../api";
+import { prepareAvatar } from "../utils/prepareAvatar";
+import { useToast } from "../../../shared/ui/ToastProvider";
+import Avatar from "../../../shared/ui/Avatar";
 import { cn } from "../../../shared/ui/cn";
 
 function ChatSidebar({
@@ -19,12 +26,43 @@ function ChatSidebar({
 }) {
   const [search, setSearch] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const fileInputRef = useRef(null);
+  const dispatch = useDispatch();
+  const queryClient = useQueryClient();
+  const toast = useToast();
   const shouldReduceMotion = useReducedMotion();
   const filteredUsers = userList.filter((listedUser) =>
     listedUser.userName
       ?.toLocaleLowerCase()
       .includes(search.trim().toLocaleLowerCase()),
   );
+
+  const handleAvatarChange = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (
+      !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
+      file.size > 5 * 1024 * 1024 ||
+      file.size === 0
+    ) {
+      toast("Chọn ảnh PNG, JPEG hoặc WebP dưới 5 MB.", "error");
+      return;
+    }
+    setIsUploadingAvatar(true);
+    try {
+      const optimizedFile = await prepareAvatar(file);
+      const updatedUser = await uploadAvatar(optimizedFile);
+      dispatch(login(updatedUser));
+      await queryClient.invalidateQueries({ queryKey: ["chat-users"] });
+      toast("Đã cập nhật ảnh đại diện.", "success");
+    } catch {
+      toast("Không thể cập nhật ảnh đại diện. Vui lòng thử lại.", "error");
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
 
   return (
     <aside
@@ -43,9 +81,30 @@ function ChatSidebar({
             Trò chuyện
           </h1>
         </div>
-        <span className="grid size-11 shrink-0 place-items-center rounded-2xl border border-white/10 bg-gradient-to-br from-cyan-300/15 to-indigo-400/10 text-sm font-bold text-cyan-100">
-          {user?.userName?.slice(0, 1)?.toLocaleUpperCase() || "?"}
-        </span>
+        <div className="relative shrink-0">
+          <Avatar
+            user={user}
+            className="size-11 rounded-2xl border border-white/10 bg-gradient-to-br from-cyan-300/15 to-indigo-400/10 text-sm font-bold text-cyan-100"
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="sr-only"
+            aria-label="Chọn ảnh đại diện"
+            onChange={handleAvatarChange}
+          />
+          <button
+            type="button"
+            disabled={isUploadingAvatar}
+            onClick={() => fileInputRef.current?.click()}
+            aria-label="Đổi ảnh đại diện"
+            title="Đổi ảnh đại diện"
+            className="absolute -bottom-2 -right-2 grid size-7 place-items-center rounded-full border border-white/20 bg-surface text-cyan-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-50"
+          >
+            <Camera aria-hidden="true" className="size-4" />
+          </button>
+        </div>
       </div>
 
       <div className="flex items-center justify-between px-5 pb-3 pt-6 lg:px-6">
@@ -148,7 +207,10 @@ function ChatSidebar({
                       : "bg-white/[0.07] text-white/75",
                   )}
                 >
-                  {listedUser.userName?.slice(0, 1)?.toLocaleUpperCase() || "?"}
+                  <Avatar
+                    user={listedUser}
+                    className="absolute inset-0 rounded-2xl"
+                  />
                   <span
                     className={cn(
                       "absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-surface",

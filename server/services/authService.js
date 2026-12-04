@@ -34,6 +34,7 @@ function serializeUser(user) {
   return {
     userId: user.userId,
     userName: user.userName,
+    avatarFileId: user.avatarFileId || null,
     role: user.role || USER_ROLES.USER,
   };
 }

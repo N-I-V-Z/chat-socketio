@@ -41,7 +41,11 @@ test("user list cache stores shared user data and filters the current user", asy
   let cachedDirectory;
   let onlineUserIds = new Set([3]);
   db.Users.findAll = async (options) => {
-    assert.deepEqual(options.attributes, ["userId", "userName"]);
+    assert.deepEqual(options.attributes, [
+      "userId",
+      "userName",
+      "avatarFileId",
+    ]);
     return [
       { userId: 3, userName: "member" },
       { userId: 7, userName: "nivz" },
@@ -61,11 +65,11 @@ test("user list cache stores shared user data and filters the current user", asy
     const users = await userService.getAll("7");
     assert.deepEqual(cacheRequest, { key: "users:list:v1", ttl: 60 });
     assert.deepEqual(users, [
-      { userId: 3, userName: "member", isOnline: true },
+      { userId: 3, userName: "member", avatarFileId: null, isOnline: true },
     ]);
     onlineUserIds = new Set();
     assert.deepEqual(await userService.getAll("7"), [
-      { userId: 3, userName: "member", isOnline: false },
+      { userId: 3, userName: "member", avatarFileId: null, isOnline: false },
     ]);
   } finally {
     db.Users.findAll = originalFindAll;
