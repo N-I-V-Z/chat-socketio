@@ -1,5 +1,9 @@
 const { failure } = require("../utils/apiResponse");
 const logger = require("../services/logger");
+const publicServiceErrors = new Set([
+  "FILE_STORAGE_NOT_CONFIGURED",
+  "FILE_STORAGE_UNAVAILABLE",
+]);
 
 module.exports = (error, req, res, next) => {
   if (res.headersSent) {
@@ -21,9 +25,15 @@ module.exports = (error, req, res, next) => {
     return failure(res, 413, "PAYLOAD_TOO_LARGE", "Request body is too large");
   }
 
+  const exposeServiceError =
+    status >= 500 && publicServiceErrors.has(error.code);
   const code =
-    status >= 500 ? "INTERNAL_SERVER_ERROR" : error.code || "REQUEST_ERROR";
+    status >= 500 && !exposeServiceError
+      ? "INTERNAL_SERVER_ERROR"
+      : error.code || "REQUEST_ERROR";
   const message =
-    status >= 500 ? "Internal server error" : error.message || "Request failed";
+    status >= 500 && !exposeServiceError
+      ? "Internal server error"
+      : error.message || "Request failed";
   return failure(res, status, code, message);
 };

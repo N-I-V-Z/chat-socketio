@@ -9,10 +9,15 @@ const MAX_THUMBNAIL_CACHE_BYTES = 16 * 1024 * 1024;
 const thumbnailCache = new Map();
 let thumbnailCacheBytes = 0;
 
-function setImageHeaders(res, contentType, etag) {
+function setImageHeaders(
+  res,
+  contentType,
+  etag,
+  cacheControl = "private, max-age=604800, immutable",
+) {
   res.set({
     "Content-Type": contentType,
-    "Cache-Control": "private, max-age=604800, immutable",
+    "Cache-Control": cacheControl,
     "X-Content-Type-Options": "nosniff",
     ETag: etag,
   });
@@ -201,7 +206,7 @@ async function uploadAvatar(bytes, contentType) {
   return file.id;
 }
 
-async function downloadAvatar(fileId, res, etag) {
+async function downloadAvatar(fileId, res, etag, { cacheControl } = {}) {
   const { root, key } = configuration();
   let response;
   const started = Date.now();
@@ -223,7 +228,11 @@ async function downloadAvatar(fileId, res, etag) {
     (Date.now() - started) / 1000,
   );
   if (!response.ok) throw storageError(response.status);
-  const contentType = response.headers.get("content-type");
+  const contentType = response.headers
+    .get("content-type")
+    ?.split(";")[0]
+    .trim()
+    .toLowerCase();
   if (
     !response.body ||
     !["image/png", "image/jpeg", "image/webp"].includes(contentType)
@@ -231,7 +240,7 @@ async function downloadAvatar(fileId, res, etag) {
     await response.body?.cancel();
     throw storageError(502);
   }
-  setImageHeaders(res, contentType, etag);
+  setImageHeaders(res, contentType, etag, cacheControl);
   Readable.fromWeb(response.body)
     .on("error", () => res.destroy())
     .pipe(res);
@@ -269,7 +278,10 @@ async function downloadThumbnail(fileId, res, etag) {
         { operation: "thumbnail", status: "network_error" },
         (Date.now() - started) / 1000,
       );
-      throw storageError(502);
+      await downloadAvatar(fileId, res, etag, {
+        cacheControl: "private, no-store",
+      });
+      return;
     }
     metrics.fileStorageTimeToHeaders.observe(
       { operation: "thumbnail", status: String(response.status) },
@@ -279,11 +291,10 @@ async function downloadThumbnail(fileId, res, etag) {
     if (response.status === 202) {
       await response.body?.cancel();
       if (attempt === 1) {
-        throw httpError(
-          503,
-          "AVATAR_PROCESSING",
-          "Avatar thumbnail is still processing",
-        );
+        await downloadAvatar(fileId, res, etag, {
+          cacheControl: "private, no-store",
+        });
+        return;
       }
       const retryAfter = Number(response.headers.get("retry-after"));
       const delayMs = Number.isFinite(retryAfter)
@@ -306,11 +317,22 @@ async function downloadThumbnail(fileId, res, etag) {
       return;
     }
 
-    if (!response.ok) throw storageError(response.status);
-    if (
-      response.headers.get("content-type") !== "image/webp" ||
-      !response.body
-    ) {
+    if (!response.ok) {
+      if ([404, 429, 500, 502, 503, 507].includes(response.status)) {
+        await response.body?.cancel();
+        await downloadAvatar(fileId, res, etag, {
+          cacheControl: "private, no-store",
+        });
+        return;
+      }
+      throw storageError(response.status);
+    }
+    const contentType = response.headers
+      .get("content-type")
+      ?.split(";")[0]
+      .trim()
+      .toLowerCase();
+    if (contentType !== "image/webp" || !response.body) {
       await response.body?.cancel();
       throw storageError(502);
     }

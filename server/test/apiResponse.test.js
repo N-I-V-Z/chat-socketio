@@ -1,6 +1,8 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { failure, success } = require("../utils/apiResponse");
+const errorHandler = require("../middleware/errorHandler");
+const httpError = require("../utils/httpError");
 
 function createResponse() {
   return {
@@ -41,5 +43,26 @@ test("error responses use the standard envelope", () => {
       code: "UNAUTHORIZED",
       message: "Authentication required",
     },
+  });
+});
+
+test("known storage failures expose a safe code while unexpected failures remain generic", () => {
+  const req = { requestId: "avatar-test" };
+  const unavailable = createResponse();
+  errorHandler(
+    httpError(502, "FILE_STORAGE_UNAVAILABLE", "File storage is unavailable"),
+    req,
+    unavailable,
+    () => {},
+  );
+  assert.equal(unavailable.statusCode, 502);
+  assert.equal(unavailable.body.error.code, "FILE_STORAGE_UNAVAILABLE");
+
+  const unexpected = createResponse();
+  errorHandler(new Error("private details"), req, unexpected, () => {});
+  assert.equal(unexpected.statusCode, 500);
+  assert.deepEqual(unexpected.body.error, {
+    code: "INTERNAL_SERVER_ERROR",
+    message: "Internal server error",
   });
 });
