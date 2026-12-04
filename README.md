@@ -87,6 +87,7 @@ Kafka events contain identifiers rather than message bodies. Consumers load the 
 The authenticated conversation API exposes unread counts per peer and accepts a `upToMessageId` cursor to mark messages read. The cursor must belong to the conversation, and receipt writes are idempotent. Existing messages are backfilled as read for current participants during migration because their historical read state is unknown. The chat marks a cursor after its message becomes sufficiently visible, displays unread badges beside contacts, and shows “Đã xem” for the latest outgoing message the other participant has read. Group-chat UI is not included.
 
 - `GET /api/v1/users` lists users available to the authenticated user with a current `isOnline` flag; `GET /api/v1/users/me` returns the current user.
+
 - `GET /api/v1/messages?receiverId={userId}` lists direct messages; `POST /api/v1/messages` creates one.
 - `PUT /api/v1/conversations/direct/:otherUserId` gets or creates the current user's direct conversation.
 - `GET /api/v1/conversations/unread-summary` returns the authenticated user's unread counts.
@@ -94,6 +95,14 @@ The authenticated conversation API exposes unread counts per peer and accepts a 
 - `PUT /api/v1/conversations/:conversationId/read-receipt` accepts `{ "upToMessageId": 123 }`.
 - Socket.IO emits `conversationRead` to the other conversation participants after a read update.
 - Socket.IO emits `presenceChanged` with `{ userId, isOnline }` when a user gains their first connection or loses their last one. The chat refreshes presence after reconnecting.
+
+### Avatar storage
+
+Configure `FILE_STORAGE_API_BASE_URL` (HTTPS URL ending in `/api/v1`), `FILE_STORAGE_PROJECT_ID` (project UUID), `FILE_STORAGE_API_KEY`, and `FILE_STORAGE_AVATAR_FOLDER_NAME` on the **server only**. Set the folder name to an existing folder in the project, such as `dev` in development and `prod` in production. Uploads fail when the folder name is missing or invalid; the storage service returns 404 if the named folder does not exist. The key needs `files:write` and `files:read` scopes. In Docker Compose these values come from the root `.env`; do not put the key in the client environment. Run the database migration before starting the API.
+
+Authenticated users can send a PNG, JPEG, or WebP image up to 5 MB with `PUT /api/v1/users/me/avatar` using the image MIME type as `Content-Type` and raw image bytes as the request body. The API uploads one file to File Storage Platform, waits for `ready`, and stores its returned file UUID in `Users.avatarFileId`. `GET /api/v1/users/:userId/avatar` serves a user's avatar through the authenticated API. The client uses its bearer token to fetch the image; the storage API key remains on the server. A user without an avatar receives 404 from the image endpoint.
+
+Before upload, the browser downsizes large avatars to at most 256 × 256 pixels and uses WebP when it produces a smaller file. Avatars outside the viewport wait until they approach it, and visible instances share one in-page request per file ID. The download URL includes that ID as a version, so the browser may privately cache the image for seven days and fetch a new one when the avatar changes. Conditional requests receive a 304 response without contacting File Storage Platform. `chat_file_storage_time_to_headers_seconds` measures the upstream response time for uploads and downloads; compare it with the API request duration log to locate remaining latency.
 
 Admin accounts can set `isActive` with `PATCH /api/v1/admin/users/:userId/status` and `{ "isActive": false }`; inactive accounts cannot log in, refresh, use authenticated APIs, or connect via Socket.IO. Calls carry a server-issued `callId` on every signaling event, and the server authorizes both participants against the Redis call session.
 

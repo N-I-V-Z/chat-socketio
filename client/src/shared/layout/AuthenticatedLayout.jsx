@@ -15,6 +15,7 @@ import Button from "../ui/Button";
 import Dialog from "../ui/Dialog";
 import { useToast } from "../ui/ToastProvider";
 import { cn } from "../ui/cn";
+import Avatar from "../ui/Avatar";
 
 function AuthenticatedLayout() {
   const navigate = useNavigate();
@@ -61,7 +62,6 @@ function AuthenticatedLayout() {
       "flex min-h-14 flex-col items-center justify-center gap-1 px-5 text-xs font-semibold text-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
       isActive ? "text-accent" : "hover:text-ink",
     );
-  const userInitial = user?.userName?.slice(0, 1)?.toLocaleUpperCase() || "?";
 
   return (
     <div className="app-ambient relative isolate grid h-dvh min-h-dvh grid-rows-[3.5rem_minmax(0,1fr)] overflow-hidden bg-canvas text-ink lg:grid-cols-[5.25rem_minmax(0,1fr)] lg:grid-rows-1">
@@ -88,12 +88,10 @@ function AuthenticatedLayout() {
           <span className="font-bold">Chat</span>
         </Link>
         <div className="flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="grid size-8 place-items-center rounded-xl border border-white/10 bg-white/[0.06] text-xs font-bold text-cyan-100"
-          >
-            {userInitial}
-          </span>
+          <Avatar
+            user={user}
+            className="size-8 rounded-xl border border-white/10 bg-white/[0.06] text-xs font-bold text-cyan-100"
+          />
           <Button
             variant="quiet"
             aria-label="Đăng xuất"
@@ -170,9 +168,11 @@ function AuthenticatedLayout() {
           <span
             aria-label={`Đã đăng nhập với tên ${user?.userName || "người dùng"}`}
             title={user?.userName || "Tài khoản"}
-            className="grid size-10 place-items-center rounded-2xl border border-white/10 bg-white/[0.06] text-sm font-bold text-cyan-100"
           >
-            {userInitial}
+            <Avatar
+              user={user}
+              className="size-10 rounded-2xl border border-white/10 bg-white/[0.06] text-sm font-bold text-cyan-100"
+            />
           </span>
           <Button
             variant="quiet"
