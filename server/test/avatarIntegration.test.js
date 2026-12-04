@@ -214,7 +214,7 @@ test("thumbnail download waits for a processing image and retries once", async (
   }
 });
 
-test("processing thumbnails never receive a cacheable response", async () => {
+test("processing thumbnails fall back to the original without long-lived caching", async () => {
   const originalFetch = global.fetch;
   const previous = Object.fromEntries(
     [
@@ -226,29 +226,37 @@ test("processing thumbnails never receive a cacheable response", async () => {
   process.env.FILE_STORAGE_API_BASE_URL = "https://storage.example.com/api/v1";
   process.env.FILE_STORAGE_PROJECT_ID = "11111111-1111-4111-8111-111111111111";
   process.env.FILE_STORAGE_API_KEY = "secret-test-key";
-  let requests = 0;
-  global.fetch = async () => {
-    requests += 1;
-    return new Response(null, { status: 202, headers: { "Retry-After": "0" } });
+  const requests = [];
+  global.fetch = async (url) => {
+    requests.push(url);
+    if (url.endsWith("/thumbnail")) {
+      return new Response(null, {
+        status: 202,
+        headers: { "Retry-After": "0" },
+      });
+    }
+    return new Response(Buffer.from("original"), {
+      headers: { "Content-Type": "image/png" },
+    });
   };
 
   try {
-    const response = {
-      headers: {},
-      set(values) {
-        Object.assign(this.headers, values);
-      },
-    };
-    await assert.rejects(
-      fileStorageService.downloadThumbnail(
-        "55555555-5555-4555-8555-555555555555",
-        response,
-        '"file-id"',
-      ),
-      { code: "AVATAR_PROCESSING" },
+    const response = new PassThrough();
+    const headers = {};
+    response.set = (values) => Object.assign(headers, values);
+    const chunks = [];
+    response.on("data", (chunk) => chunks.push(chunk));
+    const ended = new Promise((resolve) => response.on("end", resolve));
+    await fileStorageService.downloadThumbnail(
+      "55555555-5555-4555-8555-555555555555",
+      response,
+      '"file-id"',
     );
-    assert.equal(requests, 2);
-    assert.deepEqual(response.headers, {});
+    await ended;
+    assert.equal(requests.length, 3);
+    assert.match(requests[2], /\/download$/);
+    assert.equal(Buffer.concat(chunks).toString(), "original");
+    assert.equal(headers["Cache-Control"], "private, no-store");
   } finally {
     global.fetch = originalFetch;
     for (const [key, value] of Object.entries(previous)) {
@@ -296,6 +304,54 @@ test("an undecodable thumbnail falls back to the private original image", async 
     assert.equal(headers["Content-Type"], "image/png");
     assert.equal(paths.length, 2);
     assert.match(paths[1], /\/download$/);
+  } finally {
+    global.fetch = originalFetch;
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("a thumbnail network failure falls back to the original image", async () => {
+  const originalFetch = global.fetch;
+  const previous = Object.fromEntries(
+    [
+      "FILE_STORAGE_API_BASE_URL",
+      "FILE_STORAGE_PROJECT_ID",
+      "FILE_STORAGE_API_KEY",
+    ].map((key) => [key, process.env[key]]),
+  );
+  process.env.FILE_STORAGE_API_BASE_URL = "https://storage.example.com/api/v1";
+  process.env.FILE_STORAGE_PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+  process.env.FILE_STORAGE_API_KEY = "secret-test-key";
+  let requests = 0;
+  global.fetch = async (url) => {
+    requests += 1;
+    if (url.endsWith("/thumbnail"))
+      throw new Error("temporary network failure");
+    return new Response(Buffer.from("original"), {
+      headers: { "Content-Type": "image/png; charset=binary" },
+    });
+  };
+
+  try {
+    const response = new PassThrough();
+    const headers = {};
+    response.set = (values) => Object.assign(headers, values);
+    const chunks = [];
+    response.on("data", (chunk) => chunks.push(chunk));
+    const ended = new Promise((resolve) => response.on("end", resolve));
+    await fileStorageService.downloadThumbnail(
+      "77777777-7777-4777-8777-777777777777",
+      response,
+      '"file-id"',
+    );
+    await ended;
+    assert.equal(requests, 2);
+    assert.equal(Buffer.concat(chunks).toString(), "original");
+    assert.equal(headers["Content-Type"], "image/png");
+    assert.equal(headers["Cache-Control"], "private, no-store");
   } finally {
     global.fetch = originalFetch;
     for (const [key, value] of Object.entries(previous)) {
