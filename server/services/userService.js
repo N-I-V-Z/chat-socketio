@@ -51,16 +51,16 @@ const userService = {
     if (!user?.avatarFileId)
       throw httpError(404, "AVATAR_NOT_FOUND", "Avatar not found");
     const etag = `"${user.avatarFileId}"`;
-    res.set({
-      ETag: etag,
-      "Cache-Control": "private, max-age=604800, immutable",
-      "X-Content-Type-Options": "nosniff",
-    });
     if (ifNoneMatch === etag) {
+      res.set({
+        ETag: etag,
+        "Cache-Control": "private, max-age=604800, immutable",
+        "X-Content-Type-Options": "nosniff",
+      });
       res.status(304).end();
       return;
     }
-    await fileStorageService.downloadAvatar(user.avatarFileId, res);
+    await fileStorageService.downloadThumbnail(user.avatarFileId, res, etag);
   },
 };
 

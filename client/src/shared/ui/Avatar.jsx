@@ -34,7 +34,7 @@ function Avatar({ user, className = "" }) {
     queryKey: ["avatar", userId, fileId],
     queryFn: async () => {
       const response = await api.get(`/api/v1/users/${userId}/avatar`, {
-        params: { v: fileId },
+        params: { v: `${fileId}-thumbnail-v1` },
         responseType: "blob",
       });
       return response.data;
@@ -42,7 +42,10 @@ function Avatar({ user, className = "" }) {
     enabled: Boolean(fileId && userId && isNearViewport),
     staleTime: Infinity,
     gcTime: 5 * 60_000,
-    retry: 1,
+    retry: (failureCount, error) =>
+      failureCount < (error.response?.status === 503 ? 3 : 1),
+    retryDelay: (_attempt, error) =>
+      error.response?.status === 503 ? 2000 : 1000,
   });
   const [imageUrl, setImageUrl] = useState(null);
 
