@@ -2,6 +2,47 @@ const { Readable } = require("node:stream");
 const httpError = require("../utils/httpError");
 const metrics = require("./metrics");
 
+const THUMBNAIL_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_THUMBNAIL_CACHE_ITEMS = 100;
+const MAX_CACHED_THUMBNAIL_BYTES = 1024 * 1024;
+const MAX_THUMBNAIL_CACHE_BYTES = 16 * 1024 * 1024;
+const thumbnailCache = new Map();
+let thumbnailCacheBytes = 0;
+
+function setImageHeaders(res, contentType, etag) {
+  res.set({
+    "Content-Type": contentType,
+    "Cache-Control": "private, max-age=604800, immutable",
+    "X-Content-Type-Options": "nosniff",
+    ETag: etag,
+  });
+}
+
+function sendCachedThumbnail(res, entry, etag) {
+  setImageHeaders(res, "image/webp", etag);
+  res.end(entry.bytes);
+}
+
+function saveThumbnail(cacheKey, bytes, upstreamEtag) {
+  if (bytes.length > MAX_CACHED_THUMBNAIL_BYTES) return;
+  thumbnailCacheBytes -= thumbnailCache.get(cacheKey)?.bytes.length || 0;
+  thumbnailCache.delete(cacheKey);
+  thumbnailCache.set(cacheKey, {
+    bytes,
+    upstreamEtag,
+    checkedAt: Date.now(),
+  });
+  thumbnailCacheBytes += bytes.length;
+  while (
+    thumbnailCache.size > MAX_THUMBNAIL_CACHE_ITEMS ||
+    thumbnailCacheBytes > MAX_THUMBNAIL_CACHE_BYTES
+  ) {
+    const oldestKey = thumbnailCache.keys().next().value;
+    thumbnailCacheBytes -= thumbnailCache.get(oldestKey).bytes.length;
+    thumbnailCache.delete(oldestKey);
+  }
+}
+
 function configuration() {
   const {
     FILE_STORAGE_API_BASE_URL,
@@ -160,7 +201,7 @@ async function uploadAvatar(bytes, contentType) {
   return file.id;
 }
 
-async function downloadAvatar(fileId, res) {
+async function downloadAvatar(fileId, res, etag) {
   const { root, key } = configuration();
   let response;
   const started = Date.now();
@@ -190,12 +231,109 @@ async function downloadAvatar(fileId, res) {
     await response.body?.cancel();
     throw storageError(502);
   }
-  res.set({
-    "Content-Type": contentType,
-  });
+  setImageHeaders(res, contentType, etag);
   Readable.fromWeb(response.body)
     .on("error", () => res.destroy())
     .pipe(res);
 }
 
-module.exports = { uploadAvatar, downloadAvatar };
+async function downloadThumbnail(fileId, res, etag) {
+  const { root, key, projectId } = configuration();
+  const cacheKey = `${projectId}:${fileId}`;
+  const cached = thumbnailCache.get(cacheKey);
+  if (cached) {
+    thumbnailCache.delete(cacheKey);
+    thumbnailCache.set(cacheKey, cached);
+  }
+  if (cached && Date.now() - cached.checkedAt < THUMBNAIL_CACHE_TTL_MS) {
+    sendCachedThumbnail(res, cached, etag);
+    return;
+  }
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let response;
+    const started = Date.now();
+    try {
+      response = await fetch(`${root}/${fileId}/thumbnail`, {
+        headers: {
+          Authorization: `ApiKey ${key}`,
+          ...(cached?.upstreamEtag
+            ? { "If-None-Match": cached.upstreamEtag }
+            : {}),
+        },
+        redirect: "error",
+        signal: AbortSignal.timeout(30000),
+      });
+    } catch {
+      metrics.fileStorageTimeToHeaders.observe(
+        { operation: "thumbnail", status: "network_error" },
+        (Date.now() - started) / 1000,
+      );
+      throw storageError(502);
+    }
+    metrics.fileStorageTimeToHeaders.observe(
+      { operation: "thumbnail", status: String(response.status) },
+      (Date.now() - started) / 1000,
+    );
+
+    if (response.status === 202) {
+      await response.body?.cancel();
+      if (attempt === 1) {
+        throw httpError(
+          503,
+          "AVATAR_PROCESSING",
+          "Avatar thumbnail is still processing",
+        );
+      }
+      const retryAfter = Number(response.headers.get("retry-after"));
+      const delayMs = Number.isFinite(retryAfter)
+        ? Math.min(Math.max(retryAfter, 0), 3) * 1000
+        : 2000;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      continue;
+    }
+
+    if (response.status === 304) {
+      if (!cached) throw storageError(502);
+      cached.checkedAt = Date.now();
+      sendCachedThumbnail(res, cached, etag);
+      return;
+    }
+
+    if (response.status === 415 || response.status === 422) {
+      await response.body?.cancel();
+      await downloadAvatar(fileId, res, etag);
+      return;
+    }
+
+    if (!response.ok) throw storageError(response.status);
+    if (
+      response.headers.get("content-type") !== "image/webp" ||
+      !response.body
+    ) {
+      await response.body?.cancel();
+      throw storageError(502);
+    }
+
+    const contentLength = Number(response.headers.get("content-length"));
+    if (contentLength > 0 && contentLength <= MAX_CACHED_THUMBNAIL_BYTES) {
+      let bytes;
+      try {
+        bytes = Buffer.from(await response.arrayBuffer());
+      } catch {
+        throw storageError(502);
+      }
+      saveThumbnail(cacheKey, bytes, response.headers.get("etag"));
+      sendCachedThumbnail(res, { bytes }, etag);
+      return;
+    }
+
+    setImageHeaders(res, "image/webp", etag);
+    Readable.fromWeb(response.body)
+      .on("error", () => res.destroy())
+      .pipe(res);
+    return;
+  }
+}
+
+module.exports = { uploadAvatar, downloadAvatar, downloadThumbnail };

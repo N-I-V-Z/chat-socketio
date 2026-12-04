@@ -32,7 +32,7 @@ test("matching avatar instances share one download and use the file ID as cache 
     );
     expect(get).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledWith("/api/v1/users/7/avatar", {
-      params: { v: "file-version-1" },
+      params: { v: "file-version-1-thumbnail-v1" },
       responseType: "blob",
     });
     view.unmount();
