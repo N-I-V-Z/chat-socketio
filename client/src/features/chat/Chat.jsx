@@ -61,7 +61,7 @@ const Chat = () => {
   const [attachmentsByPeer, setAttachmentsByPeer] = useState({});
   const retryFileMessageRef = useRef({});
   const removedUploadIdsRef = useRef(new Set());
-  const uploadQueueRef = useRef(Promise.resolve());
+  const uploadQueueRef = useRef({ active: 0, pending: [] });
   const draftRestoreIdRef = useRef(0);
   const [draftRestore, setDraftRestore] = useState(null);
   const [isCallModalVisible, setIsCallModalVisible] = useState(false);
@@ -417,9 +417,24 @@ const Chat = () => {
 
   const enqueueUpload = useCallback(
     (key, targetConversationId, item) => {
-      uploadQueueRef.current = uploadQueueRef.current.then(() =>
-        uploadSelectedFile(key, targetConversationId, item),
-      );
+      const queue = uploadQueueRef.current;
+      queue.pending.push({ key, targetConversationId, item });
+      const startNext = () => {
+        while (queue.active < 2 && queue.pending.length) {
+          const next = queue.pending.shift();
+          queue.active += 1;
+          const release = () => {
+            queue.active -= 1;
+            startNext();
+          };
+          void uploadSelectedFile(
+            next.key,
+            next.targetConversationId,
+            next.item,
+          ).then(release, release);
+        }
+      };
+      startNext();
     },
     [uploadSelectedFile],
   );

@@ -405,7 +405,7 @@ test("normalizes the Windows ZIP MIME type for storage uploads", () => {
   ).toBe("application/zip");
 });
 
-test("queues selected files so the server upload limit is not exceeded", async () => {
+test("uploads two files at once and starts the next when a slot is free", async () => {
   let nextId = 0;
   Object.defineProperty(global, "crypto", {
     configurable: true,
@@ -432,10 +432,6 @@ test("queues selected files so the server upload limit is not exceeded", async (
       ),
     },
   });
-  await waitFor(() => expect(pending).toHaveLength(1));
-  pending[0]({
-    data: { data: { attachmentId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } },
-  });
   await waitFor(() => expect(pending).toHaveLength(2));
   pending[1]({
     data: { data: { attachmentId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" } },
@@ -443,6 +439,9 @@ test("queues selected files so the server upload limit is not exceeded", async (
   await waitFor(() => expect(pending).toHaveLength(3));
   pending[2]({
     data: { data: { attachmentId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" } },
+  });
+  pending[0]({
+    data: { data: { attachmentId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } },
   });
   await waitFor(() => expect(screen.getAllByText("Sẵn sàng")).toHaveLength(3));
 });
