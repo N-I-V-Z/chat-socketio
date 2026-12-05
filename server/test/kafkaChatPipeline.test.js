@@ -134,6 +134,7 @@ test("outbox relay publishes acknowledged events and consumer fans them to user 
       conversationId: 55,
       messageId: 3,
       message: "hello",
+      attachments: [],
       timestamp: new Date("2026-01-02T03:04:05.000Z"),
       senderName: "nivz",
       eventId: outboxPayload.eventId,

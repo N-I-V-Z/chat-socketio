@@ -1,5 +1,14 @@
 import api from "../../shared/api/client";
 
+export function attachmentContentType(file) {
+  if (
+    file.name?.toLowerCase().endsWith(".zip") &&
+    ["", "application/x-zip-compressed", "application/zip"].includes(file.type)
+  )
+    return "application/zip";
+  return file.type;
+}
+
 export async function listChatUsers() {
   const response = await api.get("/api/v1/users");
   return response.data.data;
@@ -34,10 +43,46 @@ export async function getConversationMessages(conversationId, beforeMessageId) {
   return response.data.data;
 }
 
-export async function sendConversationMessage(conversationId, message) {
+export async function uploadConversationAttachment(
+  conversationId,
+  file,
+  onUploadProgress,
+) {
+  const response = await api.put(
+    `/api/v1/conversations/${conversationId}/attachments`,
+    file,
+    {
+      headers: {
+        "Content-Type": attachmentContentType(file),
+        "X-File-Name": encodeURIComponent(file.name),
+      },
+      onUploadProgress,
+      timeout: 65 * 60 * 1000,
+    },
+  );
+  return response.data.data;
+}
+
+export async function getAttachmentTicket(attachmentId) {
+  const response = await api.post(`/api/v1/attachments/${attachmentId}/ticket`);
+  return `${api.defaults.baseURL}/api/v1/attachments/${attachmentId}/content?ticket=${encodeURIComponent(response.data.data.ticket)}`;
+}
+
+export async function discardConversationAttachment(attachmentId) {
+  await api.delete(`/api/v1/attachments/${attachmentId}`);
+}
+
+export async function sendConversationMessage(
+  conversationId,
+  message,
+  attachmentIds,
+  clientMessageId,
+) {
   const response = await api.post(
     `/api/v1/conversations/${conversationId}/messages`,
-    { message },
+    attachmentIds?.length || clientMessageId
+      ? { message, attachmentIds, clientMessageId }
+      : { message },
   );
   return response.data.data;
 }

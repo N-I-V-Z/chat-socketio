@@ -30,8 +30,9 @@ module.exports = function (sequelize, DataTypes) {
       },
       MessageText: {
         type: DataTypes.TEXT,
-        allowNull: false,
+        allowNull: true,
       },
+      clientMessageId: { type: DataTypes.UUID, allowNull: true },
       Timestamp: {
         type: DataTypes.DATE,
         allowNull: true,

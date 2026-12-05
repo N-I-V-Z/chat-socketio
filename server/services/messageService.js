@@ -7,6 +7,7 @@ const cacheService = require("./cacheService");
 const conversationService = require("./conversationService");
 const { conversationKey, conversationPageKey } = require("./cacheKeys");
 const httpError = require("../utils/httpError");
+const attachmentService = require("./messageAttachmentService");
 
 const MESSAGE_HISTORY_TTL_SECONDS = 30;
 const MESSAGE_PAGE_SIZE = 30;
@@ -57,97 +58,197 @@ async function sendMessageInTransaction({
   receiverId,
   conversationId,
   message,
+  attachmentIds = [],
+  clientMessageId = null,
 }) {
-  const result = await db.sequelize.transaction(async (transaction) => {
-    let resolvedConversationId = conversationId;
-    let resolvedReceiverId = receiverId;
-
-    if (!resolvedConversationId) {
-      const conversation =
-        await conversationService.getOrCreateDirectConversation(
-          senderId,
-          resolvedReceiverId,
-          { transaction },
-        );
-      resolvedConversationId = conversation.conversationId;
-    } else {
-      const participants = await db.ConversationParticipant.findAll({
-        attributes: ["userId"],
-        where: { conversationId: resolvedConversationId },
-        order: [["userId", "ASC"]],
-        transaction,
-      });
-      const participantIds = participants.map(({ userId }) => Number(userId));
-
-      if (!participantIds.includes(Number(senderId))) {
-        throw httpError(
-          404,
-          "CONVERSATION_NOT_FOUND",
-          "Conversation not found",
-        );
-      }
-      if (participantIds.length < 1 || participantIds.length > 2) {
+  if (clientMessageId) {
+    const existing = await db.Message.findOne({
+      where: { SenderId: senderId, clientMessageId },
+    });
+    if (existing) {
+      if (Number(existing.ConversationId) !== Number(conversationId))
         throw httpError(
           409,
-          "GROUP_MESSAGES_UNSUPPORTED",
-          "Group messaging is not available",
+          "MESSAGE_ID_REUSED",
+          "Message ID belongs to another conversation",
         );
+      await attachmentService.requireParticipant(conversationId, senderId);
+      const byId = await attachmentService.attachmentsForMessages([
+        existing.MessageId,
+      ]);
+      const attachments = byId.get(String(existing.MessageId)) || [];
+      if (
+        existing.MessageText !== message ||
+        attachments.map((item) => item.attachmentId).join(",") !==
+          attachmentIds.join(",")
+      )
+        throw httpError(
+          409,
+          "MESSAGE_ID_REUSED",
+          "Message ID was already used",
+        );
+      return { ...toPlainMessage(existing), attachments };
+    }
+  }
+  let result;
+  try {
+    result = await db.sequelize.transaction(async (transaction) => {
+      let resolvedConversationId = conversationId;
+      let resolvedReceiverId = receiverId;
+
+      if (!resolvedConversationId) {
+        const conversation =
+          await conversationService.getOrCreateDirectConversation(
+            senderId,
+            resolvedReceiverId,
+            { transaction },
+          );
+        resolvedConversationId = conversation.conversationId;
+      } else {
+        const participants = await db.ConversationParticipant.findAll({
+          attributes: ["userId"],
+          where: { conversationId: resolvedConversationId },
+          order: [["userId", "ASC"]],
+          transaction,
+        });
+        const participantIds = participants.map(({ userId }) => Number(userId));
+
+        if (!participantIds.includes(Number(senderId))) {
+          throw httpError(
+            404,
+            "CONVERSATION_NOT_FOUND",
+            "Conversation not found",
+          );
+        }
+        if (participantIds.length < 1 || participantIds.length > 2) {
+          throw httpError(
+            409,
+            "GROUP_MESSAGES_UNSUPPORTED",
+            "Group messaging is not available",
+          );
+        }
+
+        resolvedReceiverId =
+          participantIds.find((userId) => userId !== Number(senderId)) ??
+          Number(senderId);
       }
 
-      resolvedReceiverId =
-        participantIds.find((userId) => userId !== Number(senderId)) ??
-        Number(senderId);
+      if (attachmentIds.length) {
+        const pendingAttachments = await db.MessageAttachment.findAll({
+          where: {
+            attachmentId: attachmentIds,
+            conversationId: resolvedConversationId,
+            uploaderId: senderId,
+            MessageId: null,
+            cleanupState: "pending",
+            expiresAt: { [Op.gt]: new Date() },
+          },
+          transaction,
+        });
+        if (pendingAttachments.length !== attachmentIds.length)
+          throw httpError(
+            409,
+            "ATTACHMENT_UNAVAILABLE",
+            "One or more files are unavailable",
+          );
+      }
+      const savedMessage = await db.Message.create(
+        {
+          ConversationId: resolvedConversationId,
+          SenderId: senderId,
+          MessageText: message,
+          ...(clientMessageId ? { clientMessageId } : {}),
+        },
+        { transaction },
+      );
+      for (const [position, attachmentId] of attachmentIds.entries()) {
+        const [updated] = await db.MessageAttachment.update(
+          {
+            MessageId: savedMessage.MessageId,
+            position,
+            cleanupState: "attached",
+          },
+          {
+            where: { attachmentId, MessageId: null, cleanupState: "pending" },
+            transaction,
+          },
+        );
+        if (updated !== 1)
+          throw httpError(
+            409,
+            "ATTACHMENT_UNAVAILABLE",
+            "File was already sent",
+          );
+      }
+
+      const allParticipants = await db.ConversationParticipant.findAll({
+        attributes: ["userId"],
+        where: { conversationId: resolvedConversationId },
+        transaction,
+      });
+      const participantUserIds = allParticipants.map((p) => Number(p.userId));
+
+      await recordMessageCreated({
+        conversationId: resolvedConversationId,
+        messageId: savedMessage.MessageId,
+        senderId,
+        recipientUserIds:
+          participantUserIds.length > 0
+            ? participantUserIds
+            : [resolvedReceiverId],
+        transaction,
+      });
+
+      await auditLogService.recordEvent(
+        {
+          eventType: auditLogService.EVENT_TYPES.MESSAGE_SENT,
+          actorUserId: senderId,
+          targetUserId: resolvedReceiverId,
+        },
+        { transaction },
+      );
+
+      return {
+        savedMessage,
+        conversationId: resolvedConversationId,
+        receiverId: resolvedReceiverId,
+      };
+    });
+  } catch (error) {
+    if (
+      clientMessageId &&
+      (error.name === "SequelizeUniqueConstraintError" ||
+        [2601, 2627].includes(error.parent?.number))
+    ) {
+      const committed = await db.Message.findOne({
+        where: { SenderId: senderId, clientMessageId },
+      });
+      if (committed)
+        return sendMessageInTransaction({
+          senderId,
+          receiverId,
+          conversationId,
+          message,
+          attachmentIds,
+          clientMessageId,
+        });
     }
-
-    const savedMessage = await db.Message.create(
-      {
-        ConversationId: resolvedConversationId,
-        SenderId: senderId,
-        MessageText: message,
-      },
-      { transaction },
-    );
-
-    const allParticipants = await db.ConversationParticipant.findAll({
-      attributes: ["userId"],
-      where: { conversationId: resolvedConversationId },
-      transaction,
-    });
-    const participantUserIds = allParticipants.map((p) => Number(p.userId));
-
-    await recordMessageCreated({
-      conversationId: resolvedConversationId,
-      messageId: savedMessage.MessageId,
-      senderId,
-      recipientUserIds:
-        participantUserIds.length > 0
-          ? participantUserIds
-          : [resolvedReceiverId],
-      transaction,
-    });
-
-    await auditLogService.recordEvent(
-      {
-        eventType: auditLogService.EVENT_TYPES.MESSAGE_SENT,
-        actorUserId: senderId,
-        targetUserId: resolvedReceiverId,
-      },
-      { transaction },
-    );
-
-    return {
-      savedMessage,
-      conversationId: resolvedConversationId,
-      receiverId: resolvedReceiverId,
-    };
-  });
+    throw error;
+  }
 
   await Promise.all([
     cacheService.invalidate(conversationPageKey(result.conversationId)),
     cacheService.invalidate(conversationKey(senderId, result.receiverId)),
   ]);
 
-  return result.savedMessage;
+  if (!attachmentIds.length) return result.savedMessage;
+  const byId = await attachmentService.attachmentsForMessages([
+    result.savedMessage.MessageId,
+  ]);
+  return {
+    ...toPlainMessage(result.savedMessage),
+    attachments: byId.get(String(result.savedMessage.MessageId)) || [],
+  };
 }
 
 async function getMessagePage(userId, conversationId, beforeMessageId = null) {
@@ -197,6 +298,10 @@ async function getMessagePage(userId, conversationId, beforeMessageId = null) {
 
   if (page.items.length === 0) return page;
 
+  const attachmentsById = await attachmentService.attachmentsForMessages(
+    page.items.map(({ MessageId }) => MessageId),
+  );
+
   const receipts = await db.MessageReadReceipt.findAll({
     attributes: ["MessageId", "UserId", "readAt"],
     where: { MessageId: page.items.map(({ MessageId }) => MessageId) },
@@ -217,6 +322,7 @@ async function getMessagePage(userId, conversationId, beforeMessageId = null) {
     ...page,
     items: page.items.map((item) => ({
       ...item,
+      attachments: attachmentsById.get(String(item.MessageId)) || [],
       readReceipts: receiptsByMessageId.get(String(item.MessageId)) || [],
     })),
   };
@@ -225,11 +331,17 @@ async function getMessagePage(userId, conversationId, beforeMessageId = null) {
 const messageService = {
   MESSAGE_PAGE_SIZE,
 
-  addMessageToConversation: async (senderId, conversationId, message) => {
+  addMessageToConversation: async (
+    senderId,
+    conversationId,
+    message,
+    options = {},
+  ) => {
     return sendMessageInTransaction({
       senderId,
       conversationId,
       message,
+      ...options,
     });
   },
 

@@ -3,6 +3,7 @@ const logger = require("../services/logger");
 const publicServiceErrors = new Set([
   "FILE_STORAGE_NOT_CONFIGURED",
   "FILE_STORAGE_UNAVAILABLE",
+  "FILE_TICKET_NOT_CONFIGURED",
 ]);
 
 module.exports = (error, req, res, next) => {

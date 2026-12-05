@@ -1,0 +1,558 @@
+const { randomUUID } = require("node:crypto");
+const { createReadStream, createWriteStream } = require("node:fs");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const { Readable, Transform, pipeline } = require("node:stream");
+const { promisify } = require("node:util");
+const { Op } = require("sequelize");
+const jwt = require("jsonwebtoken");
+const db = require("../models");
+const httpError = require("../utils/httpError");
+const logger = require("./logger");
+
+const pipe = promisify(pipeline);
+const MAX_BYTES = 512 * 1024 * 1024;
+const ALLOWED_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "application/pdf",
+  "video/mp4",
+  "application/zip",
+]);
+const MAX_ACTIVE_UPLOADS = 2;
+let activeUploads = 0;
+
+function storageConfig() {
+  const base = process.env.FILE_STORAGE_API_BASE_URL;
+  const projectId = process.env.FILE_STORAGE_PROJECT_ID;
+  const key = process.env.FILE_STORAGE_API_KEY;
+  const folder = process.env.FILE_STORAGE_FOLDER_NAME?.trim();
+  let parsedBase;
+  try {
+    parsedBase = new URL(base);
+  } catch {
+    parsedBase = null;
+  }
+  if (
+    !base ||
+    !projectId ||
+    !key ||
+    !folder ||
+    parsedBase?.protocol !== "https:" ||
+    !parsedBase.pathname.replace(/\/$/, "").endsWith("/api/v1") ||
+    parsedBase.search ||
+    parsedBase.hash ||
+    parsedBase.username ||
+    parsedBase.password ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      projectId,
+    ) ||
+    folder.length > 120 ||
+    folder === "." ||
+    folder === ".." ||
+    /[\\/\p{Cc}]/u.test(folder)
+  ) {
+    throw httpError(
+      503,
+      "FILE_STORAGE_NOT_CONFIGURED",
+      "File storage is not configured",
+    );
+  }
+  return {
+    root: `${base.replace(/\/$/, "")}/projects/${projectId}/files`,
+    key,
+    folder,
+    projectId,
+  };
+}
+
+async function requireParticipant(conversationId, userId) {
+  const row = await db.ConversationParticipant.findOne({
+    where: { conversationId, userId },
+    attributes: ["userId"],
+  });
+  if (!row)
+    throw httpError(404, "CONVERSATION_NOT_FOUND", "Conversation not found");
+}
+
+function parseName(value) {
+  let name;
+  try {
+    name = decodeURIComponent(value || "");
+  } catch {
+    name = "";
+  }
+  name = path.basename(name.replace(/\\/g, "/")).trim();
+  if (!name || name.length > 255 || /[\p{Cc}]/u.test(name))
+    throw httpError(400, "INVALID_FILE_NAME", "Invalid file name");
+  return name;
+}
+
+async function uploadToStorage(filePath, name, contentType, sizeBytes, config) {
+  const boundary = `chat-${randomUUID()}`;
+  const safeName = name.replace(/["\r\n]/g, "_");
+  const prefix = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${safeName}"\r\nContent-Type: ${contentType}\r\n\r\n`,
+  );
+  const suffix = Buffer.from(`\r\n--${boundary}--\r\n`);
+  async function* body() {
+    yield prefix;
+    for await (const chunk of createReadStream(filePath)) yield chunk;
+    yield suffix;
+  }
+  let response;
+  try {
+    response = await fetch(config.root, {
+      method: "POST",
+      headers: {
+        Authorization: `ApiKey ${config.key}`,
+        "X-Folder-Name": encodeURIComponent(config.folder),
+        "Content-Type": `multipart/form-data; boundary=${boundary}`,
+        "Content-Length": String(prefix.length + sizeBytes + suffix.length),
+      },
+      body: Readable.from(body()),
+      duplex: "half",
+      redirect: "error",
+      signal: AbortSignal.timeout(60 * 60 * 1000),
+    });
+  } catch {
+    throw httpError(
+      502,
+      "FILE_STORAGE_UNAVAILABLE",
+      "File storage upload failed",
+    );
+  }
+  if (!response.ok) {
+    if (response.status === 413)
+      throw httpError(413, "FILE_TOO_LARGE", "File exceeds storage limit");
+    if ([400, 415, 422].includes(response.status))
+      throw httpError(400, "FILE_REJECTED", "File storage rejected the file");
+    throw httpError(
+      502,
+      "FILE_STORAGE_UNAVAILABLE",
+      "File storage upload failed",
+    );
+  }
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw httpError(
+      502,
+      "FILE_STORAGE_UNAVAILABLE",
+      "Invalid file storage response",
+    );
+  }
+  const file = payload?.data;
+  if (
+    response.status !== 201 ||
+    payload.success !== true ||
+    file?.status !== "ready" ||
+    file?.projectId?.toLowerCase() !== config.projectId.toLowerCase() ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      file?.id || "",
+    ) ||
+    Number(file.sizeBytes) !== sizeBytes ||
+    file.contentType !== contentType ||
+    !file.folderId
+  ) {
+    throw httpError(
+      502,
+      "FILE_STORAGE_UNAVAILABLE",
+      "Invalid file storage response",
+    );
+  }
+  return file;
+}
+
+async function upload(conversationId, userId, req) {
+  await requireParticipant(conversationId, userId);
+  const pendingCount = await db.MessageAttachment.count({
+    where: {
+      uploaderId: userId,
+      MessageId: null,
+      cleanupState: "pending",
+      expiresAt: { [Op.gt]: new Date() },
+    },
+  });
+  const conversationPendingCount = await db.MessageAttachment.count({
+    where: {
+      uploaderId: userId,
+      conversationId,
+      MessageId: null,
+      cleanupState: "pending",
+      expiresAt: { [Op.gt]: new Date() },
+    },
+  });
+  if (pendingCount >= 20 || conversationPendingCount >= 5)
+    throw httpError(
+      429,
+      "PENDING_FILE_LIMIT",
+      "Send or remove pending files before uploading more",
+    );
+  const config = storageConfig();
+  const contentType = req.get("content-type")?.split(";")[0].toLowerCase();
+  if (!ALLOWED_TYPES.has(contentType))
+    throw httpError(415, "UNSUPPORTED_FILE_TYPE", "Unsupported file type");
+  const name = parseName(req.get("x-file-name"));
+  const declaredSize =
+    req.get("content-length") === undefined
+      ? null
+      : Number(req.get("content-length"));
+  if (
+    declaredSize !== null &&
+    (!Number.isSafeInteger(declaredSize) ||
+      declaredSize < 1 ||
+      declaredSize > MAX_BYTES)
+  )
+    throw httpError(413, "FILE_TOO_LARGE", "File must be 1 byte to 512 MiB");
+  if (activeUploads >= MAX_ACTIVE_UPLOADS)
+    throw httpError(429, "UPLOAD_BUSY", "Too many uploads; try again shortly");
+  activeUploads += 1;
+  const tempRoot = process.env.CHAT_UPLOAD_TMP_DIR || os.tmpdir();
+  const tempPath = path.join(tempRoot, `chat-upload-${randomUUID()}`);
+  let sizeBytes = 0;
+  try {
+    await fs.mkdir(tempRoot, { recursive: true });
+    await pipe(
+      req,
+      new Transform({
+        transform(chunk, _encoding, callback) {
+          sizeBytes += chunk.length;
+          callback(
+            sizeBytes <= MAX_BYTES
+              ? null
+              : httpError(413, "FILE_TOO_LARGE", "File exceeds 512 MiB"),
+            chunk,
+          );
+        },
+      }),
+      createWriteStream(tempPath, { flags: "wx", mode: 0o600 }),
+    );
+    if (sizeBytes < 1 || (declaredSize !== null && sizeBytes !== declaredSize))
+      throw httpError(400, "INVALID_FILE", "File size does not match request");
+    const file = await uploadToStorage(
+      tempPath,
+      name,
+      contentType,
+      sizeBytes,
+      config,
+    );
+    let attachment;
+    try {
+      attachment = await db.MessageAttachment.create({
+        attachmentId: randomUUID(),
+        fileId: file.id,
+        conversationId,
+        uploaderId: userId,
+        originalName: name,
+        contentType,
+        sizeBytes,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        cleanupState: "pending",
+      });
+    } catch (error) {
+      if (process.env.FILE_STORAGE_CLEANUP_API_KEY) {
+        try {
+          await purge(file.id);
+        } catch (cleanupError) {
+          logger.error(
+            { err: cleanupError, fileId: file.id },
+            "Uploaded file needs cleanup after database failure",
+          );
+        }
+      }
+      throw error;
+    }
+    return publicAttachment(attachment);
+  } finally {
+    activeUploads -= 1;
+    await fs.rm(tempPath, { force: true }).catch(() => {});
+  }
+}
+
+function publicAttachment(row) {
+  const data = typeof row.get === "function" ? row.get({ plain: true }) : row;
+  return {
+    attachmentId: data.attachmentId,
+    originalName: data.originalName,
+    contentType: data.contentType,
+    sizeBytes: Number(data.sizeBytes),
+    position: data.position,
+  };
+}
+
+async function attachmentsForMessages(messageIds) {
+  if (!messageIds.length) return new Map();
+  const rows = await db.MessageAttachment.findAll({
+    where: { MessageId: messageIds },
+    order: [["position", "ASC"]],
+  });
+  const byId = new Map();
+  for (const row of rows) {
+    const key = String(row.MessageId);
+    if (!byId.has(key)) byId.set(key, []);
+    byId.get(key).push(publicAttachment(row));
+  }
+  return byId;
+}
+
+function ticketSecret() {
+  const value = process.env.CHAT_FILE_TICKET_SECRET;
+  if (!value || value.length < 32)
+    throw httpError(
+      503,
+      "FILE_TICKET_NOT_CONFIGURED",
+      "File access is not configured",
+    );
+  return value;
+}
+
+async function getAuthorizedAttachment(attachmentId, userId) {
+  const attachment = await db.MessageAttachment.findByPk(attachmentId);
+  if (!attachment || !attachment.MessageId)
+    throw httpError(404, "ATTACHMENT_NOT_FOUND", "File not found");
+  await requireParticipant(attachment.conversationId, userId);
+  return attachment;
+}
+
+async function issueTicket(attachmentId, userId) {
+  await getAuthorizedAttachment(attachmentId, userId);
+  const ticket = jwt.sign(
+    { attachmentId, userId, purpose: "chat-file" },
+    ticketSecret(),
+    { expiresIn: "10m", audience: "chat-file" },
+  );
+  return { ticket, expiresInSeconds: 600 };
+}
+
+async function resolveTicket(attachmentId, ticket) {
+  let claims;
+  try {
+    claims = jwt.verify(ticket, ticketSecret(), {
+      audience: "chat-file",
+      algorithms: ["HS256"],
+    });
+  } catch {
+    throw httpError(401, "INVALID_FILE_TICKET", "File access expired");
+  }
+  if (claims.purpose !== "chat-file" || claims.attachmentId !== attachmentId)
+    throw httpError(401, "INVALID_FILE_TICKET", "File access expired");
+  const user = await db.Users.findByPk(claims.userId, {
+    attributes: ["userId", "isActive"],
+  });
+  if (!user || user.isActive === false)
+    throw httpError(401, "INVALID_FILE_TICKET", "File access expired");
+  return getAuthorizedAttachment(attachmentId, claims.userId);
+}
+
+async function streamContent(attachment, req, res) {
+  const config = storageConfig();
+  const preview = req.query.preview === "1";
+  const isImage = attachment.contentType.startsWith("image/");
+  const useThumbnail = preview && isImage;
+  const range = req.get("range");
+  if (range && !/^bytes=(\d+-\d*|-\d+)$/.test(range))
+    throw httpError(416, "INVALID_RANGE", "Invalid byte range");
+  const url = `${config.root}/${attachment.fileId}/${useThumbnail ? "thumbnail" : "download"}`;
+  const headers = { Authorization: `ApiKey ${config.key}` };
+  if (range && !useThumbnail) headers.Range = range;
+  if (req.get("if-range") && range) headers["If-Range"] = req.get("if-range");
+  let upstream;
+  try {
+    upstream = await fetch(url, {
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(30 * 60 * 1000),
+    });
+  } catch {
+    throw httpError(
+      502,
+      "FILE_STORAGE_UNAVAILABLE",
+      "File storage is unavailable",
+    );
+  }
+  if (useThumbnail && [202, 503].includes(upstream.status)) {
+    const retryAfter = upstream.status === 202 ? "2" : "30";
+    await upstream.body?.cancel();
+    return res
+      .status(503)
+      .set({ "Retry-After": retryAfter, "Cache-Control": "private, no-store" })
+      .end();
+  }
+  if (upstream.status === 416) {
+    res.set({
+      "Content-Range":
+        upstream.headers.get("content-range") ||
+        `bytes */${attachment.sizeBytes}`,
+      "Cache-Control": "private, no-store",
+    });
+    return res.status(416).end();
+  }
+  if (![200, 206].includes(upstream.status) || !upstream.body)
+    throw httpError(
+      502,
+      "FILE_STORAGE_UNAVAILABLE",
+      "File storage is unavailable",
+    );
+  const fileName = encodeURIComponent(attachment.originalName);
+  res.status(upstream.status).set({
+    "Content-Type": useThumbnail ? "image/webp" : attachment.contentType,
+    "Content-Disposition": `${preview ? "inline" : "attachment"}; filename*=UTF-8''${fileName}`,
+    "Cache-Control": "private, no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    ...(upstream.headers.get("content-length")
+      ? { "Content-Length": upstream.headers.get("content-length") }
+      : {}),
+    ...(upstream.headers.get("content-range")
+      ? { "Content-Range": upstream.headers.get("content-range") }
+      : {}),
+    ...(upstream.headers.get("accept-ranges")
+      ? { "Accept-Ranges": upstream.headers.get("accept-ranges") }
+      : {}),
+  });
+  Readable.fromWeb(upstream.body)
+    .on("error", () => res.destroy())
+    .pipe(res);
+}
+
+async function purge(fileId) {
+  const config = storageConfig();
+  const key = process.env.FILE_STORAGE_CLEANUP_API_KEY;
+  if (!key)
+    throw httpError(
+      503,
+      "FILE_STORAGE_NOT_CONFIGURED",
+      "File cleanup is not configured",
+    );
+  for (const url of [
+    `${config.root}/${fileId}`,
+    `${config.root.replace(/\/files$/, "")}/trash/${fileId}`,
+  ]) {
+    const response = await fetch(url, {
+      method: "DELETE",
+      headers: { Authorization: `ApiKey ${key}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+    });
+    if (response.status !== 204)
+      throw new Error(`Cleanup returned ${response.status}`);
+  }
+  return true;
+}
+
+async function discard(attachmentId, userId) {
+  if (!process.env.FILE_STORAGE_CLEANUP_API_KEY)
+    throw httpError(
+      503,
+      "FILE_STORAGE_NOT_CONFIGURED",
+      "File cleanup is not configured",
+    );
+  const row = await db.MessageAttachment.findOne({
+    where: {
+      attachmentId,
+      uploaderId: userId,
+      MessageId: null,
+      cleanupState: "pending",
+    },
+  });
+  if (!row) throw httpError(404, "ATTACHMENT_NOT_FOUND", "File not found");
+  const [claimed] = await db.MessageAttachment.update(
+    { cleanupState: "cleaning" },
+    {
+      where: {
+        attachmentId,
+        uploaderId: userId,
+        MessageId: null,
+        cleanupState: "pending",
+      },
+    },
+  );
+  if (!claimed)
+    throw httpError(409, "ATTACHMENT_UNAVAILABLE", "File is unavailable");
+  try {
+    await purge(row.fileId);
+    await db.MessageAttachment.destroy({
+      where: { attachmentId, MessageId: null, cleanupState: "cleaning" },
+    });
+  } catch (error) {
+    await db.MessageAttachment.update(
+      { cleanupState: "uncertain" },
+      { where: { attachmentId, MessageId: null } },
+    );
+    throw error;
+  }
+}
+
+async function cleanupExpired() {
+  const tempRoot = process.env.CHAT_UPLOAD_TMP_DIR || os.tmpdir();
+  try {
+    for (const name of await fs.readdir(tempRoot)) {
+      if (!/^chat-upload-[0-9a-f-]{36}$/.test(name)) continue;
+      const filePath = path.join(tempRoot, name);
+      const stat = await fs.stat(filePath);
+      if (stat.isFile() && Date.now() - stat.mtimeMs > 4 * 60 * 60 * 1000)
+        await fs.rm(filePath, { force: true });
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT")
+      logger.warn({ err: error }, "Temporary upload cleanup failed");
+  }
+  if (!process.env.FILE_STORAGE_CLEANUP_API_KEY) return;
+  const rows = await db.MessageAttachment.findAll({
+    where: {
+      MessageId: null,
+      cleanupState: "pending",
+      expiresAt: { [Op.lt]: new Date() },
+    },
+    limit: 20,
+  });
+  for (const row of rows) {
+    const [claimed] = await db.MessageAttachment.update(
+      { cleanupState: "cleaning" },
+      {
+        where: {
+          attachmentId: row.attachmentId,
+          MessageId: null,
+          cleanupState: "pending",
+        },
+      },
+    );
+    if (!claimed) continue;
+    try {
+      await purge(row.fileId);
+      await db.MessageAttachment.destroy({
+        where: {
+          attachmentId: row.attachmentId,
+          MessageId: null,
+          cleanupState: "cleaning",
+        },
+      });
+    } catch (error) {
+      logger.error(
+        { err: error, attachmentId: row.attachmentId },
+        "Attachment cleanup needs review",
+      );
+      await db.MessageAttachment.update(
+        { cleanupState: "uncertain" },
+        { where: { attachmentId: row.attachmentId, MessageId: null } },
+      );
+    }
+  }
+}
+
+module.exports = {
+  upload,
+  discard,
+  publicAttachment,
+  attachmentsForMessages,
+  requireParticipant,
+  issueTicket,
+  resolveTicket,
+  streamContent,
+  cleanupExpired,
+  MAX_BYTES,
+};

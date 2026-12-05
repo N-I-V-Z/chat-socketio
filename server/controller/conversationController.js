@@ -68,19 +68,41 @@ const addMessage = asyncHandler(async (req, res) => {
     "A valid conversation is required",
   );
   const message = req.body?.message;
+  const attachmentIds = req.body?.attachmentIds ?? [];
+  const clientMessageId = req.body?.clientMessageId ?? null;
 
-  if (typeof message !== "string" || !message.trim() || message.length > 4000) {
+  if (
+    typeof message !== "string" ||
+    message.length > 4000 ||
+    (!message.trim() &&
+      (!Array.isArray(attachmentIds) || !attachmentIds.length))
+  ) {
     throw httpError(
       400,
       "INVALID_MESSAGE",
-      "Message must contain 1-4000 characters",
+      "Message must contain text or a file and no more than 4000 characters",
     );
+  }
+  if (
+    !Array.isArray(attachmentIds) ||
+    attachmentIds.length > 5 ||
+    new Set(attachmentIds).size !== attachmentIds.length ||
+    attachmentIds.some(
+      (id) => typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id),
+    ) ||
+    (attachmentIds.length > 0 && !clientMessageId) ||
+    (clientMessageId !== null &&
+      (typeof clientMessageId !== "string" ||
+        !/^[0-9a-f-]{36}$/i.test(clientMessageId)))
+  ) {
+    throw httpError(400, "INVALID_ATTACHMENTS", "Invalid file attachments");
   }
 
   const savedMessage = await messageService.addMessageToConversation(
     req.auth.userId,
     conversationId,
     message.trim(),
+    { attachmentIds, clientMessageId },
   );
   success(res, savedMessage, 201, "Message saved");
 });

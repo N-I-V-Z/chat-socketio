@@ -20,10 +20,12 @@ const { createChatEventPipeline } = require("./services/kafkaChatPipeline");
 const auditLogService = require("./services/auditLogService");
 const logger = require("./services/logger");
 const metrics = require("./services/metrics");
+const attachmentService = require("./services/messageAttachmentService");
 
 let adapterReady = false;
 let stopAdapter = null;
 let stopRetention = null;
+let attachmentCleanupTimer = null;
 let adapterRetry = null;
 let adapterConnecting = null;
 let adapterEventsAttached = false;
@@ -48,6 +50,7 @@ const app = createApp({
   },
 });
 const server = http.createServer(app);
+server.requestTimeout = 65 * 60 * 1000;
 const clientUrl = process.env.CLIENT_URL || "http://localhost:3000";
 const io = new Server(server, {
   maxHttpBufferSize: 65536,
@@ -83,6 +86,7 @@ async function shutdown() {
   shuttingDown = true;
   if (adapterRetry) clearInterval(adapterRetry);
   stopRetention?.();
+  if (attachmentCleanupTimer) clearInterval(attachmentCleanupTimer);
   io.disconnectSockets(true);
   if (server.listening) await new Promise((resolve) => server.close(resolve));
   const results = await Promise.allSettled([
@@ -109,6 +113,17 @@ async function startServer() {
     adapterRetry.unref?.();
     await chatEventPipeline.start();
     stopRetention = auditLogService.startRetentionCleanup();
+    attachmentCleanupTimer = setInterval(
+      () => {
+        void attachmentService
+          .cleanupExpired()
+          .catch((error) =>
+            logger.error({ err: error }, "Attachment cleanup failed"),
+          );
+      },
+      60 * 60 * 1000,
+    );
+    attachmentCleanupTimer.unref?.();
     await new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(process.env.PORT || 5000, () => {

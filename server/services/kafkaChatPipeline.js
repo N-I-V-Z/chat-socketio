@@ -213,12 +213,29 @@ function createChatEventPipeline({
 
     const receiverId =
       recipientUserIds.find((userId) => userId !== senderId) ?? senderId;
+    const attachmentRows = db.MessageAttachment
+      ? await db.MessageAttachment.findAll({
+          where: { MessageId: messageId },
+          order: [["position", "ASC"]],
+        })
+      : [];
     const messageEvent = {
       senderId,
       receiverId,
       conversationId,
       messageId,
       message: plainMessage.MessageText,
+      attachments: attachmentRows.map((row) => {
+        const item =
+          typeof row.get === "function" ? row.get({ plain: true }) : row;
+        return {
+          attachmentId: item.attachmentId,
+          originalName: item.originalName,
+          contentType: item.contentType,
+          sizeBytes: Number(item.sizeBytes),
+          position: item.position,
+        };
+      }),
       timestamp: plainMessage.Timestamp,
       senderName: plainMessage.Sender?.userName,
       eventId: event.eventId,

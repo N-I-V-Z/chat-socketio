@@ -19,13 +19,13 @@ test("avatar upload saves the ready file ID and private download streams its byt
       "FILE_STORAGE_API_BASE_URL",
       "FILE_STORAGE_PROJECT_ID",
       "FILE_STORAGE_API_KEY",
-      "FILE_STORAGE_AVATAR_FOLDER_NAME",
+      "FILE_STORAGE_FOLDER_NAME",
     ].map((key) => [key, process.env[key]]),
   );
   process.env.FILE_STORAGE_API_BASE_URL = "https://storage.example.com/api/v1";
   process.env.FILE_STORAGE_PROJECT_ID = projectId;
   process.env.FILE_STORAGE_API_KEY = "secret-test-key";
-  process.env.FILE_STORAGE_AVATAR_FOLDER_NAME = "  ảnh dev  ";
+  process.env.FILE_STORAGE_FOLDER_NAME = "  ảnh dev  ";
   const user = {
     userId: 7,
     userName: "member",
@@ -75,18 +75,18 @@ test("avatar upload saves the ready file ID and private download streams its byt
   cacheService.invalidate = async () => true;
 
   try {
-    delete process.env.FILE_STORAGE_AVATAR_FOLDER_NAME;
+    delete process.env.FILE_STORAGE_FOLDER_NAME;
     await assert.rejects(
       fileStorageService.uploadAvatar(Buffer.from("image bytes"), "image/png"),
       { code: "FILE_STORAGE_NOT_CONFIGURED" },
     );
-    process.env.FILE_STORAGE_AVATAR_FOLDER_NAME = "../prod";
+    process.env.FILE_STORAGE_FOLDER_NAME = "../prod";
     await assert.rejects(
       fileStorageService.uploadAvatar(Buffer.from("image bytes"), "image/png"),
       { code: "FILE_STORAGE_NOT_CONFIGURED" },
     );
     assert.equal(requests.length, 0);
-    process.env.FILE_STORAGE_AVATAR_FOLDER_NAME = "  ảnh dev  ";
+    process.env.FILE_STORAGE_FOLDER_NAME = "  ảnh dev  ";
     const saved = await userService.updateAvatar(
       7,
       Buffer.from("image bytes"),
