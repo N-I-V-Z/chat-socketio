@@ -121,8 +121,8 @@ function storageError(status) {
   );
 }
 
-function avatarFolderName() {
-  const name = process.env.FILE_STORAGE_AVATAR_FOLDER_NAME?.trim();
+function storageFolderName() {
+  const name = process.env.FILE_STORAGE_FOLDER_NAME?.trim();
   if (
     !name ||
     name.length > 120 ||
@@ -133,7 +133,7 @@ function avatarFolderName() {
     throw httpError(
       503,
       "FILE_STORAGE_NOT_CONFIGURED",
-      "Avatar storage folder is not configured",
+      "File storage folder is not configured",
     );
   }
   return name;
@@ -141,7 +141,7 @@ function avatarFolderName() {
 
 async function uploadAvatar(bytes, contentType) {
   const { root, key, projectId } = configuration();
-  const folderName = avatarFolderName();
+  const folderName = storageFolderName();
   const form = new FormData();
   const extension = {
     "image/png": "png",

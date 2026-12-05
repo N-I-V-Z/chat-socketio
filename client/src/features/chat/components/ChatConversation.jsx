@@ -30,6 +30,10 @@ function ChatConversation({
   onMessageListScroll,
   onRequestCall,
   onSendMessage,
+  attachments,
+  onChooseFiles,
+  onRemoveFile,
+  onRetryFile,
   selectedUser,
   selectedUserName,
 }) {
@@ -190,6 +194,10 @@ function ChatConversation({
             draftRestore={draftRestore}
             isSending={isSendingMessage}
             onSendMessage={onSendMessage}
+            attachments={attachments}
+            onChooseFiles={onChooseFiles}
+            onRemoveFile={onRemoveFile}
+            onRetryFile={onRetryFile}
           />
         </>
       ) : (

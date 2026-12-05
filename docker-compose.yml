@@ -94,7 +94,12 @@ services:
       FILE_STORAGE_API_BASE_URL: ${FILE_STORAGE_API_BASE_URL:-}
       FILE_STORAGE_PROJECT_ID: ${FILE_STORAGE_PROJECT_ID:-}
       FILE_STORAGE_API_KEY: ${FILE_STORAGE_API_KEY:-}
-      FILE_STORAGE_AVATAR_FOLDER_NAME: ${FILE_STORAGE_AVATAR_FOLDER_NAME:-}
+      FILE_STORAGE_FOLDER_NAME: ${FILE_STORAGE_FOLDER_NAME:-}
+      FILE_STORAGE_CLEANUP_API_KEY: ${FILE_STORAGE_CLEANUP_API_KEY:-}
+      CHAT_FILE_TICKET_SECRET: ${CHAT_FILE_TICKET_SECRET:-}
+      CHAT_UPLOAD_TMP_DIR: /var/tmp/chat-uploads
+    volumes:
+      - chat_upload_tmp:/var/tmp/chat-uploads
     ports:
       - "5000:5000"
     depends_on:
@@ -118,3 +123,4 @@ services:
 volumes:
   sqlserver_data:
   kafka_data:
+  chat_upload_tmp:

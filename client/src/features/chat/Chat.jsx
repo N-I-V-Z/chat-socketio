@@ -22,6 +22,9 @@ import {
   getUnreadSummary,
   listChatUsers,
   sendConversationMessage,
+  uploadConversationAttachment,
+  attachmentContentType,
+  discardConversationAttachment,
 } from "./api";
 import { queryKeys } from "../../shared/api/queryKeys";
 import { appendConversationMessage } from "./utils/chatQueryCache";
@@ -55,6 +58,10 @@ const Chat = () => {
   const [isMobileConversationOpen, setIsMobileConversationOpen] =
     useState(false);
   const draftsRef = useRef({});
+  const [attachmentsByPeer, setAttachmentsByPeer] = useState({});
+  const retryFileMessageRef = useRef({});
+  const removedUploadIdsRef = useRef(new Set());
+  const uploadQueueRef = useRef(Promise.resolve());
   const draftRestoreIdRef = useRef(0);
   const [draftRestore, setDraftRestore] = useState(null);
   const [isCallModalVisible, setIsCallModalVisible] = useState(false);
@@ -169,6 +176,7 @@ const Chat = () => {
           MessageId: item.MessageId,
           senderId: Number(item.SenderId),
           message: item.MessageText,
+          attachments: item.attachments || [],
           Timestamp: item.Timestamp ?? null,
           readReceipts: item.readReceipts || [],
         })),
@@ -312,9 +320,21 @@ const Chat = () => {
   });
 
   const sendMessageMutation = useMutation({
-    mutationFn: ({ conversationId: targetId, message: text }) =>
-      sendConversationMessage(targetId, text),
+    mutationFn: ({
+      conversationId: targetId,
+      message: text,
+      attachmentIds,
+      clientMessageId,
+    }) =>
+      sendConversationMessage(targetId, text, attachmentIds, clientMessageId),
     onSuccess: (savedMessage, variables) => {
+      if (variables.attachmentIds?.length) {
+        setAttachmentsByPeer((current) => ({
+          ...current,
+          [String(variables.receiverId)]: [],
+        }));
+        delete retryFileMessageRef.current[String(variables.receiverId)];
+      }
       appendConversationMessage(
         queryClient,
         variables.conversationId,
@@ -338,6 +358,168 @@ const Chat = () => {
   });
   const { isPending: isSendingMessage, mutate: mutateMessage } =
     sendMessageMutation;
+
+  const uploadSelectedFile = useCallback(
+    async (key, targetConversationId, item) => {
+      if (removedUploadIdsRef.current.delete(item.localId)) return;
+      try {
+        const attachment = await uploadConversationAttachment(
+          targetConversationId,
+          item.file,
+          (event) => {
+            const progress = event.total
+              ? Math.round((event.loaded / event.total) * 100)
+              : 0;
+            setAttachmentsByPeer((current) => ({
+              ...current,
+              [key]: (current[key] || []).map((entry) =>
+                entry.localId === item.localId ? { ...entry, progress } : entry,
+              ),
+            }));
+          },
+        );
+        if (removedUploadIdsRef.current.delete(item.localId)) {
+          try {
+            await discardConversationAttachment(attachment.attachmentId);
+          } catch {
+            toast("Không thể dọn file đã bỏ. Vui lòng thử lại sau.", "error");
+          }
+          return;
+        }
+        setAttachmentsByPeer((current) => ({
+          ...current,
+          [key]: (current[key] || []).map((entry) =>
+            entry.localId === item.localId
+              ? {
+                  ...entry,
+                  status: "ready",
+                  attachmentId: attachment.attachmentId,
+                  progress: 100,
+                }
+              : entry,
+          ),
+        }));
+      } catch {
+        if (removedUploadIdsRef.current.delete(item.localId)) return;
+        setAttachmentsByPeer((current) => ({
+          ...current,
+          [key]: (current[key] || []).map((entry) =>
+            entry.localId === item.localId
+              ? { ...entry, status: "error" }
+              : entry,
+          ),
+        }));
+        toast("Không thể upload file. Vui lòng thử lại.", "error");
+      }
+    },
+    [toast],
+  );
+
+  const enqueueUpload = useCallback(
+    (key, targetConversationId, item) => {
+      uploadQueueRef.current = uploadQueueRef.current.then(() =>
+        uploadSelectedFile(key, targetConversationId, item),
+      );
+    },
+    [uploadSelectedFile],
+  );
+
+  const chooseFiles = useCallback(
+    (fileList) => {
+      if (!hasValidConversationId || !fileList) return;
+      const key = draftKey;
+      const allowed = new Set([
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "application/pdf",
+        "video/mp4",
+        "application/zip",
+      ]);
+      const selected = Array.from(fileList).filter((file) => {
+        if (
+          !allowed.has(attachmentContentType(file)) ||
+          file.size < 1 ||
+          file.size > 512 * 1024 * 1024
+        ) {
+          toast(
+            "File phải thuộc định dạng hỗ trợ và không quá 512 MiB.",
+            "error",
+          );
+          return false;
+        }
+        return true;
+      });
+      const available = Math.max(0, 5 - (attachmentsByPeer[key]?.length || 0));
+      if (selected.length > available)
+        toast("Mỗi tin nhắn được đính kèm tối đa 5 file.", "error");
+      const items = selected.slice(0, available).map((file) => ({
+        localId: crypto.randomUUID(),
+        file,
+        status: "uploading",
+        progress: 0,
+      }));
+      setAttachmentsByPeer((current) => ({
+        ...current,
+        [key]: [...(current[key] || []), ...items],
+      }));
+      items.forEach((item) => enqueueUpload(key, conversationId, item));
+    },
+    [
+      attachmentsByPeer,
+      conversationId,
+      draftKey,
+      hasValidConversationId,
+      toast,
+      enqueueUpload,
+    ],
+  );
+
+  const removeFile = useCallback(
+    (localId) => {
+      const item = (attachmentsByPeer[draftKey] || []).find(
+        (entry) => entry.localId === localId,
+      );
+      if (item?.attachmentId)
+        void discardConversationAttachment(item.attachmentId).catch(() =>
+          toast("Không thể dọn file đã bỏ. Vui lòng thử lại sau.", "error"),
+        );
+      else if (item?.status === "uploading")
+        removedUploadIdsRef.current.add(localId);
+      setAttachmentsByPeer((current) => ({
+        ...current,
+        [draftKey]: (current[draftKey] || []).filter(
+          (item) => item.localId !== localId,
+        ),
+      }));
+    },
+    [attachmentsByPeer, draftKey, toast],
+  );
+
+  const retryFile = useCallback(
+    (localId) => {
+      const item = (attachmentsByPeer[draftKey] || []).find(
+        (entry) => entry.localId === localId,
+      );
+      if (!item || !hasValidConversationId) return;
+      setAttachmentsByPeer((current) => ({
+        ...current,
+        [draftKey]: (current[draftKey] || []).map((entry) =>
+          entry.localId === localId
+            ? { ...entry, status: "uploading", progress: 0 }
+            : entry,
+        ),
+      }));
+      enqueueUpload(draftKey, conversationId, item);
+    },
+    [
+      attachmentsByPeer,
+      conversationId,
+      draftKey,
+      hasValidConversationId,
+      enqueueUpload,
+    ],
+  );
 
   const handleAcceptCall = useCallback(
     async (from, video, callId) => {
@@ -506,8 +688,10 @@ const Chat = () => {
   const sendMessage = useCallback(
     (draft) => {
       const text = draft.trim();
+      const attachments = attachmentsByPeer[draftKey] || [];
       if (
-        !text ||
+        (!text && !attachments.length) ||
+        attachments.some((item) => item.status !== "ready") ||
         !hasValidReceiver ||
         !hasValidConversationId ||
         isSendingMessage
@@ -515,15 +699,33 @@ const Chat = () => {
         return false;
       }
 
+      const attachmentIds = attachments.map((item) => item.attachmentId);
+      const fingerprint = `${conversationId}:${text}:${attachmentIds.join(",")}`;
+      const previous = retryFileMessageRef.current[draftKey];
+      const clientMessageId = attachmentIds.length
+        ? previous?.fingerprint === fingerprint
+          ? previous.id
+          : crypto.randomUUID()
+        : null;
+      if (clientMessageId)
+        retryFileMessageRef.current[draftKey] = {
+          fingerprint,
+          id: clientMessageId,
+        };
+
       mutateMessage({
         receiverId: normalizedReceiverId,
         conversationId,
         message: text,
+        attachmentIds,
+        clientMessageId,
       });
       return true;
     },
     [
+      attachmentsByPeer,
       conversationId,
+      draftKey,
       hasValidConversationId,
       hasValidReceiver,
       isSendingMessage,
@@ -660,6 +862,10 @@ const Chat = () => {
           onMessageListScroll={handleMessageListScroll}
           onRequestCall={requestCall}
           onSendMessage={sendMessage}
+          attachments={attachmentsByPeer[draftKey] || []}
+          onChooseFiles={chooseFiles}
+          onRemoveFile={removeFile}
+          onRetryFile={retryFile}
           selectedUser={selectedUser}
           selectedUserName={selectedUserName}
           isSendingMessage={isSendingMessage}

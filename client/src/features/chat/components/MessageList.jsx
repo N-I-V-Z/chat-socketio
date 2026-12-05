@@ -1,6 +1,7 @@
 import React, { memo, useEffect, useMemo, useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { formatMessageTime, toValidDate } from "../utils/messageDateFormat";
+import AttachmentCard from "./AttachmentCard";
 
 function MessageItem({
   currentUserId,
@@ -34,16 +35,28 @@ function MessageItem({
       className={`flex ${isSent ? "justify-end" : "justify-start"} ${sameAsPrevious ? "-mt-2" : ""}`}
     >
       <div className="flex max-w-[85%] flex-col sm:max-w-[68%]">
-        <p
-          className={[
-            "whitespace-pre-wrap break-words rounded-[1.25rem] border px-4 py-2.5 text-sm leading-6 shadow-[0_12px_30px_-24px_rgba(0,0,0,0.9)]",
-            isSent
-              ? `border-cyan-100/10 bg-gradient-to-br from-cyan-500 via-blue-500 to-indigo-500 text-white ${!sameAsNext ? "rounded-br-md" : ""}`
-              : `border-white/[0.07] bg-white/[0.055] text-ink ${!sameAsNext ? "rounded-bl-md" : ""}`,
-          ].join(" ")}
-        >
-          {msg.message}
-        </p>
+        {msg.message && (
+          <p
+            className={[
+              "whitespace-pre-wrap break-words rounded-[1.25rem] border px-4 py-2.5 text-sm leading-6 shadow-[0_12px_30px_-24px_rgba(0,0,0,0.9)]",
+              isSent
+                ? `border-cyan-100/10 bg-gradient-to-br from-cyan-500 via-blue-500 to-indigo-500 text-white ${!sameAsNext ? "rounded-br-md" : ""}`
+                : `border-white/[0.07] bg-white/[0.055] text-ink ${!sameAsNext ? "rounded-bl-md" : ""}`,
+            ].join(" ")}
+          >
+            {msg.message}
+          </p>
+        )}
+        {msg.attachments?.length > 0 && (
+          <div className="mt-1 space-y-2">
+            {msg.attachments.map((attachment) => (
+              <AttachmentCard
+                key={attachment.attachmentId}
+                attachment={attachment}
+              />
+            ))}
+          </div>
+        )}
         {(time || isLatestSeen) && (
           <div
             className={`mt-1 flex items-center gap-2 font-mono text-[10px] tabular-nums text-muted ${isSent ? "justify-end" : "justify-start"}`}
@@ -69,6 +82,7 @@ const MemoizedMessageItem = memo(
     previous.msg.MessageId === next.msg.MessageId &&
     previous.msg.senderId === next.msg.senderId &&
     previous.msg.message === next.msg.message &&
+    previous.msg.attachments === next.msg.attachments &&
     previous.msg.Timestamp === next.msg.Timestamp,
 );
 

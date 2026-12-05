@@ -7,6 +7,7 @@ var _RefreshToken = require("./RefreshToken");
 var _AuditLog = require("./AuditLog");
 var _MessageReadReceipt = require("./MessageReadReceipt");
 var _OutboxEvent = require("./OutboxEvent");
+var _MessageAttachment = require("./MessageAttachment");
 
 function initModels(sequelize) {
   var Message = _Message(sequelize, DataTypes);
@@ -17,6 +18,15 @@ function initModels(sequelize) {
   var AuditLog = _AuditLog(sequelize, DataTypes);
   var MessageReadReceipt = _MessageReadReceipt(sequelize, DataTypes);
   var OutboxEvent = _OutboxEvent(sequelize, DataTypes);
+  var MessageAttachment = _MessageAttachment(sequelize, DataTypes);
+  Message.hasMany(MessageAttachment, {
+    as: "Attachments",
+    foreignKey: "MessageId",
+  });
+  MessageAttachment.belongsTo(Message, {
+    as: "Message",
+    foreignKey: "MessageId",
+  });
 
   Message.belongsTo(Conversation, {
     as: "Conversation",
@@ -68,6 +78,7 @@ function initModels(sequelize) {
     AuditLog,
     MessageReadReceipt,
     OutboxEvent,
+    MessageAttachment,
   };
 }
 module.exports = initModels;

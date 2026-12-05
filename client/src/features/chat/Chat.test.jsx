@@ -20,6 +20,7 @@ import api, {
 import rootReducer from "../auth/store/reduces/rootReducer";
 import { ToastProvider } from "../../shared/ui/ToastProvider";
 import Chat from "./Chat";
+import { attachmentContentType } from "./api";
 
 jest.mock("socket.io-client", () => ({
   __esModule: true,
@@ -353,6 +354,97 @@ test("sends through the conversation API and keeps one composer focus ring", asy
     "sendMessage",
     expect.anything(),
   );
+});
+
+test("uploads a file and sends a file-only message using its attachment ID", async () => {
+  Object.defineProperty(global, "crypto", {
+    configurable: true,
+    value: {
+      randomUUID: jest
+        .fn()
+        .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
+        .mockReturnValueOnce("22222222-2222-4222-8222-222222222222"),
+    },
+  });
+  api.put.mockImplementation((path) => {
+    if (path === "/api/v1/conversations/direct/9")
+      return Promise.resolve({ data: { data: { conversationId: 55 } } });
+    if (path === "/api/v1/conversations/55/attachments")
+      return Promise.resolve({
+        data: {
+          data: { attachmentId: "33333333-3333-4333-8333-333333333333" },
+        },
+      });
+    return Promise.resolve({ data: { data: {} } });
+  });
+  renderChat();
+  fireEvent.click(await screen.findByRole("button", { name: "member" }));
+  await screen.findByText("Tin nhắn của tôi");
+  fireEvent.change(screen.getByLabelText("Chọn file đính kèm"), {
+    target: {
+      files: [new File(["pdf"], "report.pdf", { type: "application/pdf" })],
+    },
+  });
+  await waitFor(() => expect(screen.getByText("Sẵn sàng")).toBeInTheDocument());
+  fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith("/api/v1/conversations/55/messages", {
+      message: "",
+      attachmentIds: ["33333333-3333-4333-8333-333333333333"],
+      clientMessageId: "22222222-2222-4222-8222-222222222222",
+    }),
+  );
+});
+
+test("normalizes the Windows ZIP MIME type for storage uploads", () => {
+  expect(
+    attachmentContentType({
+      name: "archive.zip",
+      type: "application/x-zip-compressed",
+    }),
+  ).toBe("application/zip");
+});
+
+test("queues selected files so the server upload limit is not exceeded", async () => {
+  let nextId = 0;
+  Object.defineProperty(global, "crypto", {
+    configurable: true,
+    value: {
+      randomUUID: () =>
+        `00000000-0000-4000-8000-${String(++nextId).padStart(12, "0")}`,
+    },
+  });
+  const pending = [];
+  api.put.mockImplementation((path) => {
+    if (path === "/api/v1/conversations/direct/9")
+      return Promise.resolve({ data: { data: { conversationId: 55 } } });
+    if (path === "/api/v1/conversations/55/attachments")
+      return new Promise((resolve) => pending.push(resolve));
+    return Promise.resolve({ data: { data: {} } });
+  });
+  renderChat();
+  fireEvent.click(await screen.findByRole("button", { name: "member" }));
+  await screen.findByText("Tin nhắn của tôi");
+  fireEvent.change(screen.getByLabelText("Chọn file đính kèm"), {
+    target: {
+      files: ["a.pdf", "b.pdf", "c.pdf"].map(
+        (name) => new File(["pdf"], name, { type: "application/pdf" }),
+      ),
+    },
+  });
+  await waitFor(() => expect(pending).toHaveLength(1));
+  pending[0]({
+    data: { data: { attachmentId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } },
+  });
+  await waitFor(() => expect(pending).toHaveLength(2));
+  pending[1]({
+    data: { data: { attachmentId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" } },
+  });
+  await waitFor(() => expect(pending).toHaveLength(3));
+  pending[2]({
+    data: { data: { attachmentId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" } },
+  });
+  await waitFor(() => expect(screen.getAllByText("Sẵn sàng")).toHaveLength(3));
 });
 
 test("restores the draft when a message send fails", async () => {

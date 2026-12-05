@@ -5,6 +5,92 @@ const db = require("../models");
 const auditLogService = require("../services/auditLogService");
 const cacheService = require("../services/cacheService");
 const messageService = require("../services/messageService");
+const attachmentService = require("../services/messageAttachmentService");
+
+test("file-only messages attach owned pending files in the message transaction", async () => {
+  const attachmentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const transaction = { id: "attachment-transaction" };
+  const updates = [];
+  const restores = [
+    replace(db.sequelize, "transaction", async (callback) =>
+      callback(transaction),
+    ),
+    replace(db.ConversationParticipant, "findAll", async () => [
+      { userId: 7 },
+      { userId: 9 },
+    ]),
+    replace(db.MessageAttachment, "findAll", async () => [{ attachmentId }]),
+    replace(db.MessageAttachment, "update", async (values, options) => {
+      updates.push({ values, options });
+      return [1];
+    }),
+    replace(db.Message, "create", async (values, options) => {
+      assert.equal(options.transaction, transaction);
+      assert.equal(values.MessageText, "");
+      return { MessageId: 77, ...values };
+    }),
+    replace(db.MessageReadReceipt, "create", async () => undefined),
+    replace(db.OutboxEvent, "create", async () => undefined),
+    replace(auditLogService, "recordEvent", async () => undefined),
+    replace(cacheService, "invalidate", async () => undefined),
+    replace(
+      attachmentService,
+      "attachmentsForMessages",
+      async () => new Map([["77", [{ attachmentId }]]]),
+    ),
+  ];
+  try {
+    const message = await messageService.addMessageToConversation(7, 8, "", {
+      attachmentIds: [attachmentId],
+    });
+    assert.deepEqual(message.attachments, [{ attachmentId }]);
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0].values.MessageId, 77);
+    assert.equal(updates[0].options.transaction, transaction);
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+  }
+});
+
+test("a concurrent retry with the same client message ID returns the committed file message", async () => {
+  const attachmentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const clientMessageId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  let lookups = 0;
+  const existing = {
+    MessageId: 77,
+    ConversationId: 8,
+    SenderId: 7,
+    MessageText: "",
+    clientMessageId,
+  };
+  const restores = [
+    replace(db.Message, "findOne", async () => {
+      lookups += 1;
+      return lookups === 1 ? null : existing;
+    }),
+    replace(db.sequelize, "transaction", async () => {
+      throw Object.assign(new Error("duplicate"), {
+        name: "SequelizeUniqueConstraintError",
+      });
+    }),
+    replace(db.ConversationParticipant, "findOne", async () => ({ userId: 7 })),
+    replace(
+      attachmentService,
+      "attachmentsForMessages",
+      async () => new Map([["77", [{ attachmentId }]]]),
+    ),
+  ];
+  try {
+    const message = await messageService.addMessageToConversation(7, 8, "", {
+      attachmentIds: [attachmentId],
+      clientMessageId,
+    });
+    assert.equal(message.MessageId, 77);
+    assert.deepEqual(message.attachments, [{ attachmentId }]);
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+  }
+});
 
 function replace(target, key, value) {
   const original = target[key];
@@ -42,6 +128,7 @@ test("latest message page queries 31 rows and returns 30 in chronological order"
     replace(db.MessageReadReceipt, "findAll", async () => [
       { MessageId: 21, UserId: 3, readAt: new Date("2026-01-02T03:04:05Z") },
     ]),
+    replace(db.MessageAttachment, "findAll", async () => []),
     replace(cacheService, "getOrLoad", async (key, ttl, loader) => {
       cacheRequest = { key, ttl };
       return loader();
@@ -86,6 +173,7 @@ test("older message pages use an exclusive cursor and report no further pages", 
       return rows;
     }),
     replace(db.MessageReadReceipt, "findAll", async () => []),
+    replace(db.MessageAttachment, "findAll", async () => []),
     replace(cacheService, "getOrLoad", async (key, _ttl, loader) => {
       cacheKey = key;
       return loader();
@@ -128,6 +216,7 @@ test("cached message pages load current read receipts outside the shared cache",
       assert.deepEqual(options.where, { MessageId: [10] });
       return [{ MessageId: 10, UserId: 7, readAt: null }];
     }),
+    replace(db.MessageAttachment, "findAll", async () => []),
   ];
 
   try {
