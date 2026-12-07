@@ -1,8 +1,12 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { Readable, PassThrough } = require("node:stream");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
 const db = require("../models");
 const service = require("../services/messageAttachmentService");
+const videoFaststart = require("../services/videoFaststart");
 
 function replace(target, key, value) {
   const original = target[key];
@@ -84,6 +88,124 @@ test("uploads one bounded file to the configured folder and persists only its me
   }
 });
 
+test("uploads the faststart MP4 and removes both temporary copies", async () => {
+  const keys = [
+    "FILE_STORAGE_API_BASE_URL",
+    "FILE_STORAGE_PROJECT_ID",
+    "FILE_STORAGE_API_KEY",
+    "FILE_STORAGE_FOLDER_NAME",
+  ];
+  const previous = Object.fromEntries(
+    keys.map((key) => [key, process.env[key]]),
+  );
+  const projectId = "11111111-1111-4111-8111-111111111111";
+  process.env.FILE_STORAGE_API_BASE_URL = "https://storage.example.com/api/v1";
+  process.env.FILE_STORAGE_PROJECT_ID = projectId;
+  process.env.FILE_STORAGE_API_KEY = "test-key";
+  process.env.FILE_STORAGE_FOLDER_NAME = "dev";
+  const paths = [];
+  const optimized = Buffer.from("optimized!");
+  const restores = [
+    replace(db.ConversationParticipant, "findOne", async () => ({ userId: 7 })),
+    replace(db.MessageAttachment, "count", async () => 0),
+    replace(db.MessageAttachment, "create", async (values) => values),
+    replace(videoFaststart, "prepareVideoForUpload", async (input, output) => {
+      paths.push(input, output);
+      assert.equal((await fs.readFile(input)).toString(), "source-video");
+      await fs.writeFile(output, optimized);
+      return { path: output, sizeBytes: optimized.length };
+    }),
+    replace(global, "fetch", async (_url, options) => {
+      const chunks = [];
+      for await (const chunk of options.body) chunks.push(chunk);
+      const body = Buffer.concat(chunks);
+      assert.ok(body.includes(optimized));
+      assert.ok(!body.includes(Buffer.from("source-video")));
+      assert.equal(Number(options.headers["Content-Length"]), body.length);
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            id: "22222222-2222-4222-8222-222222222222",
+            projectId,
+            status: "ready",
+            folderId: "33333333-3333-4333-8333-333333333333",
+            contentType: "video/mp4",
+            sizeBytes: optimized.length,
+          },
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } },
+      );
+    }),
+  ];
+  const req = Readable.from([Buffer.from("source-video")]);
+  req.get = (name) =>
+    ({
+      "content-type": "video/mp4",
+      "content-length": "12",
+      "x-file-name": "clip.mp4",
+    })[name.toLowerCase()];
+  try {
+    const uploaded = await service.upload(8, 7, req);
+    assert.equal(uploaded.sizeBytes, optimized.length);
+    assert.equal(paths.length, 2);
+    for (const filePath of paths)
+      await assert.rejects(fs.stat(filePath), { code: "ENOENT" });
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
+});
+
+test("rejects an invalid MP4 without uploading or leaving temporary files", async () => {
+  const keys = [
+    "FILE_STORAGE_API_BASE_URL",
+    "FILE_STORAGE_PROJECT_ID",
+    "FILE_STORAGE_API_KEY",
+    "FILE_STORAGE_FOLDER_NAME",
+    "CHAT_UPLOAD_TMP_DIR",
+  ];
+  const previous = Object.fromEntries(
+    keys.map((key) => [key, process.env[key]]),
+  );
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "chat-video-test-"));
+  process.env.FILE_STORAGE_API_BASE_URL = "https://storage.example.com/api/v1";
+  process.env.FILE_STORAGE_PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+  process.env.FILE_STORAGE_API_KEY = "test-key";
+  process.env.FILE_STORAGE_FOLDER_NAME = "dev";
+  process.env.CHAT_UPLOAD_TMP_DIR = tempRoot;
+  const restores = [
+    replace(db.ConversationParticipant, "findOne", async () => ({ userId: 7 })),
+    replace(db.MessageAttachment, "count", async () => 0),
+    replace(global, "fetch", async () => {
+      throw new Error("Invalid video must not reach storage");
+    }),
+  ];
+  const req = Readable.from([Buffer.from("not-an-mp4")]);
+  req.get = (name) =>
+    ({
+      "content-type": "video/mp4",
+      "content-length": "10",
+      "x-file-name": "bad.mp4",
+    })[name.toLowerCase()];
+  try {
+    await assert.rejects(service.upload(8, 7, req), {
+      code: "INVALID_VIDEO",
+    });
+    assert.deepEqual(await fs.readdir(tempRoot), []);
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+    await fs.rm(tempRoot, { recursive: true, force: true });
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
+});
+
 test("rejects a sixth pending file before accepting the request body", async () => {
   const restores = [
     replace(db.ConversationParticipant, "findOne", async () => ({ userId: 7 })),
@@ -130,6 +252,7 @@ test("ticketed file streaming preserves byte range and denies nonmembers", async
   };
   let member = true;
   let active = true;
+  let completeUpstream;
   const restores = [
     replace(db.MessageAttachment, "findByPk", async () => attachment),
     replace(db.Users, "findByPk", async () => ({
@@ -141,7 +264,16 @@ test("ticketed file streaming preserves byte range and denies nonmembers", async
     ),
     replace(global, "fetch", async (_url, options) => {
       assert.equal(options.headers.Range, "bytes=10-19");
-      return new Response(Buffer.from("0123456789"), {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(Buffer.from("01234"));
+          completeUpstream = () => {
+            controller.enqueue(Buffer.from("56789"));
+            controller.close();
+          };
+        },
+      });
+      return new Response(body, {
         status: 206,
         headers: {
           "Content-Range": "bytes 10-19/100",
@@ -166,8 +298,12 @@ test("ticketed file streaming preserves byte range and denies nonmembers", async
       this.headers = headers;
       return this;
     };
+    res.flushHeaders = function () {
+      this.flushedHeaders = true;
+    };
     const chunks = [];
     res.on("data", (chunk) => chunks.push(chunk));
+    const firstChunk = new Promise((resolve) => res.once("data", resolve));
     const ended = new Promise((resolve) => res.on("end", resolve));
     await service.streamContent(
       attachment,
@@ -177,6 +313,11 @@ test("ticketed file streaming preserves byte range and denies nonmembers", async
       },
       res,
     );
+    assert.equal(res.headers["X-Accel-Buffering"], "no");
+    assert.equal(res.flushedHeaders, true);
+    assert.equal((await firstChunk).toString(), "01234");
+    assert.equal(res.writableEnded, false);
+    completeUpstream();
     await ended;
     assert.equal(res.statusCode, 206);
     assert.equal(res.headers["Content-Range"], "bytes 10-19/100");
@@ -297,6 +438,211 @@ test("pending thumbnail returns a retry response without downloading a large ori
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
+    }
+  }
+});
+
+test("reuses a private attachment thumbnail and revalidates it after expiry", async () => {
+  const keys = [
+    "FILE_STORAGE_API_BASE_URL",
+    "FILE_STORAGE_PROJECT_ID",
+    "FILE_STORAGE_API_KEY",
+    "FILE_STORAGE_FOLDER_NAME",
+  ];
+  const previous = Object.fromEntries(
+    keys.map((key) => [key, process.env[key]]),
+  );
+  process.env.FILE_STORAGE_API_BASE_URL = "https://storage.example.com/api/v1";
+  process.env.FILE_STORAGE_PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+  process.env.FILE_STORAGE_API_KEY = "test-key";
+  process.env.FILE_STORAGE_FOLDER_NAME = "dev";
+  const attachment = {
+    fileId: "99999999-9999-4999-8999-999999999999",
+    contentType: "image/png",
+    originalName: "photo.png",
+    sizeBytes: 100,
+  };
+  const originalDateNow = Date.now;
+  let requests = 0;
+  const restoreFetch = replace(global, "fetch", async (_url, options) => {
+    requests += 1;
+    if (requests === 2) {
+      assert.equal(options.headers["If-None-Match"], '"preview-etag"');
+      return new Response(null, { status: 304 });
+    }
+    return new Response(Buffer.from("small preview"), {
+      headers: {
+        "Content-Type": "image/webp",
+        "Content-Length": "13",
+        ETag: '"preview-etag"',
+      },
+    });
+  });
+  async function preview() {
+    const res = new PassThrough();
+    res.status = function (code) {
+      this.statusCode = code;
+      return this;
+    };
+    res.set = function (headers) {
+      this.headers = headers;
+      return this;
+    };
+    const chunks = [];
+    res.on("data", (chunk) => chunks.push(chunk));
+    const ended = new Promise((resolve) => res.on("end", resolve));
+    await service.streamContent(
+      attachment,
+      { query: { preview: "1" }, get: () => undefined },
+      res,
+    );
+    await ended;
+    return { bytes: Buffer.concat(chunks).toString(), headers: res.headers };
+  }
+  try {
+    const first = await preview();
+    const second = await preview();
+    assert.equal(first.bytes, "small preview");
+    assert.equal(second.bytes, "small preview");
+    assert.equal(second.headers["Cache-Control"], "private, no-store");
+    assert.equal(requests, 1);
+    Date.now = () => originalDateNow() + 5 * 60 * 1000 + 1;
+    assert.equal((await preview()).bytes, "small preview");
+    assert.equal(requests, 2);
+  } finally {
+    Date.now = originalDateNow;
+    restoreFetch();
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
+});
+
+test("reuses a small private attachment download but keeps byte ranges on the upstream path", async () => {
+  const keys = [
+    "FILE_STORAGE_API_BASE_URL",
+    "FILE_STORAGE_PROJECT_ID",
+    "FILE_STORAGE_API_KEY",
+    "FILE_STORAGE_FOLDER_NAME",
+  ];
+  const previous = Object.fromEntries(
+    keys.map((key) => [key, process.env[key]]),
+  );
+  process.env.FILE_STORAGE_API_BASE_URL = "https://storage.example.com/api/v1";
+  process.env.FILE_STORAGE_PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+  process.env.FILE_STORAGE_API_KEY = "test-key";
+  process.env.FILE_STORAGE_FOLDER_NAME = "dev";
+  const attachment = {
+    fileId: "88888888-8888-4888-8888-888888888888",
+    contentType: "application/pdf",
+    originalName: "report.pdf",
+    sizeBytes: 4,
+  };
+  let requests = 0;
+  const restoreFetch = replace(global, "fetch", async (_url, options) => {
+    requests += 1;
+    if (options.headers.Range)
+      return new Response(Buffer.from("pdf"), {
+        status: 206,
+        headers: { "Content-Range": "bytes 0-2/4" },
+      });
+    return new Response(Buffer.from("pdf!"), {
+      headers: { "Content-Length": "4", ETag: '"pdf-etag"' },
+    });
+  });
+  async function read(range) {
+    const res = new PassThrough();
+    res.status = function (code) {
+      this.statusCode = code;
+      return this;
+    };
+    res.set = function (headers) {
+      this.headers = headers;
+      return this;
+    };
+    const chunks = [];
+    res.on("data", (chunk) => chunks.push(chunk));
+    const ended = new Promise((resolve) => res.on("end", resolve));
+    await service.streamContent(
+      attachment,
+      { query: {}, get: (name) => (name === "range" ? range : undefined) },
+      res,
+    );
+    await ended;
+    return { status: res.statusCode, bytes: Buffer.concat(chunks).toString() };
+  }
+  try {
+    assert.equal((await read()).bytes, "pdf!");
+    assert.equal((await read()).bytes, "pdf!");
+    assert.equal(requests, 1);
+    assert.deepEqual(await read("bytes=0-2"), { status: 206, bytes: "pdf" });
+    assert.equal(requests, 2);
+  } finally {
+    restoreFetch();
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
+});
+
+test("streams oversized thumbnails without keeping them in the process cache", async () => {
+  const keys = [
+    "FILE_STORAGE_API_BASE_URL",
+    "FILE_STORAGE_PROJECT_ID",
+    "FILE_STORAGE_API_KEY",
+    "FILE_STORAGE_FOLDER_NAME",
+  ];
+  const previous = Object.fromEntries(
+    keys.map((key) => [key, process.env[key]]),
+  );
+  process.env.FILE_STORAGE_API_BASE_URL = "https://storage.example.com/api/v1";
+  process.env.FILE_STORAGE_PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+  process.env.FILE_STORAGE_API_KEY = "test-key";
+  process.env.FILE_STORAGE_FOLDER_NAME = "dev";
+  const bytes = Buffer.alloc(1024 * 1024 + 1, 65);
+  let requests = 0;
+  const restoreFetch = replace(global, "fetch", async () => {
+    requests += 1;
+    return new Response(bytes, { status: 200 });
+  });
+  async function preview() {
+    const res = new PassThrough();
+    res.status = function (code) {
+      this.statusCode = code;
+      return this;
+    };
+    res.set = function () {
+      return this;
+    };
+    let received = 0;
+    res.on("data", (chunk) => {
+      received += chunk.length;
+    });
+    const ended = new Promise((resolve) => res.on("end", resolve));
+    await service.streamContent(
+      {
+        fileId: "77777777-7777-4777-8777-777777777777",
+        contentType: "image/png",
+        originalName: "large.png",
+        sizeBytes: bytes.length,
+      },
+      { query: { preview: "1" }, get: () => undefined },
+      res,
+    );
+    await ended;
+    return received;
+  }
+  try {
+    assert.equal(await preview(), bytes.length);
+    assert.equal(await preview(), bytes.length);
+    assert.equal(requests, 2);
+  } finally {
+    restoreFetch();
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
     }
   }
 });

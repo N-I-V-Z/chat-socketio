@@ -157,7 +157,9 @@ function ChatInput({
                   ? "Sẵn sàng"
                   : item.status === "error"
                     ? "Lỗi upload"
-                    : `${item.progress || 0}%`}
+                    : item.progress >= 100
+                      ? "Đang xử lý..."
+                      : `${item.progress || 0}%`}
               </span>
               {item.status === "error" && (
                 <button

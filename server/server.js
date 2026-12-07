@@ -50,7 +50,7 @@ const app = createApp({
   },
 });
 const server = http.createServer(app);
-server.requestTimeout = 65 * 60 * 1000;
+server.requestTimeout = 90 * 60 * 1000;
 const clientUrl = process.env.CLIENT_URL || "http://localhost:3000";
 const io = new Server(server, {
   maxHttpBufferSize: 65536,

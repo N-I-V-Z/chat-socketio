@@ -57,7 +57,7 @@ export async function uploadConversationAttachment(
         "X-File-Name": encodeURIComponent(file.name),
       },
       onUploadProgress,
-      timeout: 65 * 60 * 1000,
+      timeout: 90 * 60 * 1000,
     },
   );
   return response.data.data;
