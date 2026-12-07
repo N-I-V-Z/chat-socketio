@@ -10,6 +10,8 @@ const jwt = require("jsonwebtoken");
 const db = require("../models");
 const httpError = require("../utils/httpError");
 const logger = require("./logger");
+const metrics = require("./metrics");
+const videoFaststart = require("./videoFaststart");
 
 const pipe = promisify(pipeline);
 const MAX_BYTES = 512 * 1024 * 1024;
@@ -23,6 +25,37 @@ const ALLOWED_TYPES = new Set([
 ]);
 const MAX_ACTIVE_UPLOADS = 2;
 let activeUploads = 0;
+const FILE_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_FILE_CACHE_ITEMS = 100;
+const MAX_FILE_CACHE_BYTES = 16 * 1024 * 1024;
+const MAX_CACHED_FILE_BYTES = 1024 * 1024;
+const fileCache = new Map();
+let fileCacheBytes = 0;
+
+function cachedFile(key) {
+  const entry = fileCache.get(key);
+  if (entry) {
+    fileCache.delete(key);
+    fileCache.set(key, entry);
+  }
+  return entry;
+}
+
+function saveFile(key, bytes, upstreamEtag) {
+  if (bytes.length > MAX_CACHED_FILE_BYTES) return;
+  fileCacheBytes -= fileCache.get(key)?.bytes.length || 0;
+  fileCache.delete(key);
+  fileCache.set(key, { bytes, upstreamEtag, checkedAt: Date.now() });
+  fileCacheBytes += bytes.length;
+  while (
+    fileCache.size > MAX_FILE_CACHE_ITEMS ||
+    fileCacheBytes > MAX_FILE_CACHE_BYTES
+  ) {
+    const oldest = fileCache.keys().next().value;
+    fileCacheBytes -= fileCache.get(oldest).bytes.length;
+    fileCache.delete(oldest);
+  }
+}
 
 function storageConfig() {
   const base = process.env.FILE_STORAGE_API_BASE_URL;
@@ -213,6 +246,7 @@ async function upload(conversationId, userId, req) {
   activeUploads += 1;
   const tempRoot = process.env.CHAT_UPLOAD_TMP_DIR || os.tmpdir();
   const tempPath = path.join(tempRoot, `chat-upload-${randomUUID()}`);
+  const optimizedPath = path.join(tempRoot, `chat-upload-${randomUUID()}`);
   let sizeBytes = 0;
   try {
     await fs.mkdir(tempRoot, { recursive: true });
@@ -233,11 +267,15 @@ async function upload(conversationId, userId, req) {
     );
     if (sizeBytes < 1 || (declaredSize !== null && sizeBytes !== declaredSize))
       throw httpError(400, "INVALID_FILE", "File size does not match request");
+    const uploadFile =
+      contentType === "video/mp4"
+        ? await videoFaststart.prepareVideoForUpload(tempPath, optimizedPath)
+        : { path: tempPath, sizeBytes };
     const file = await uploadToStorage(
-      tempPath,
+      uploadFile.path,
       name,
       contentType,
-      sizeBytes,
+      uploadFile.sizeBytes,
       config,
     );
     let attachment;
@@ -249,7 +287,7 @@ async function upload(conversationId, userId, req) {
         uploaderId: userId,
         originalName: name,
         contentType,
-        sizeBytes,
+        sizeBytes: uploadFile.sizeBytes,
         expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
         cleanupState: "pending",
       });
@@ -269,7 +307,10 @@ async function upload(conversationId, userId, req) {
     return publicAttachment(attachment);
   } finally {
     activeUploads -= 1;
-    await fs.rm(tempPath, { force: true }).catch(() => {});
+    await Promise.all([
+      fs.rm(tempPath, { force: true }).catch(() => {}),
+      fs.rm(optimizedPath, { force: true }).catch(() => {}),
+    ]);
   }
 }
 
@@ -356,11 +397,38 @@ async function streamContent(attachment, req, res) {
   const range = req.get("range");
   if (range && !/^bytes=(\d+-\d*|-\d+)$/.test(range))
     throw httpError(416, "INVALID_RANGE", "Invalid byte range");
+  const fileName = encodeURIComponent(attachment.originalName);
+  const baseHeaders = {
+    "Content-Type": useThumbnail ? "image/webp" : attachment.contentType,
+    "Content-Disposition": `${preview ? "inline" : "attachment"}; filename*=UTF-8''${fileName}`,
+    "Cache-Control": "private, no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    ...(attachment.contentType === "video/mp4"
+      ? { "X-Accel-Buffering": "no" }
+      : {}),
+  };
+  const cacheKey =
+    useThumbnail || (!range && attachment.sizeBytes <= MAX_CACHED_FILE_BYTES)
+      ? `${config.projectId}:${attachment.fileId}:${useThumbnail ? "thumbnail" : "original"}`
+      : null;
+  const cached = cacheKey ? cachedFile(cacheKey) : null;
+  if (cached && Date.now() - cached.checkedAt < FILE_CACHE_TTL_MS) {
+    return res
+      .status(200)
+      .set({ ...baseHeaders, "Content-Length": String(cached.bytes.length) })
+      .end(cached.bytes);
+  }
   const url = `${config.root}/${attachment.fileId}/${useThumbnail ? "thumbnail" : "download"}`;
   const headers = { Authorization: `ApiKey ${config.key}` };
+  if (cached?.upstreamEtag) headers["If-None-Match"] = cached.upstreamEtag;
   if (range && !useThumbnail) headers.Range = range;
   if (req.get("if-range") && range) headers["If-Range"] = req.get("if-range");
   let upstream;
+  const started = Date.now();
+  const operation = useThumbnail
+    ? "attachment-thumbnail"
+    : "attachment-download";
   try {
     upstream = await fetch(url, {
       headers,
@@ -368,12 +436,20 @@ async function streamContent(attachment, req, res) {
       signal: AbortSignal.timeout(30 * 60 * 1000),
     });
   } catch {
+    metrics.fileStorageTimeToHeaders.observe(
+      { operation, status: "network_error" },
+      (Date.now() - started) / 1000,
+    );
     throw httpError(
       502,
       "FILE_STORAGE_UNAVAILABLE",
       "File storage is unavailable",
     );
   }
+  metrics.fileStorageTimeToHeaders.observe(
+    { operation, status: String(upstream.status) },
+    (Date.now() - started) / 1000,
+  );
   if (useThumbnail && [202, 503].includes(upstream.status)) {
     const retryAfter = upstream.status === 202 ? "2" : "30";
     await upstream.body?.cancel();
@@ -381,6 +457,19 @@ async function streamContent(attachment, req, res) {
       .status(503)
       .set({ "Retry-After": retryAfter, "Cache-Control": "private, no-store" })
       .end();
+  }
+  if (cacheKey && upstream.status === 304) {
+    if (!cached)
+      throw httpError(
+        502,
+        "FILE_STORAGE_UNAVAILABLE",
+        "File storage is unavailable",
+      );
+    cached.checkedAt = Date.now();
+    return res
+      .status(200)
+      .set({ ...baseHeaders, "Content-Length": String(cached.bytes.length) })
+      .end(cached.bytes);
   }
   if (upstream.status === 416) {
     res.set({
@@ -397,13 +486,8 @@ async function streamContent(attachment, req, res) {
       "FILE_STORAGE_UNAVAILABLE",
       "File storage is unavailable",
     );
-  const fileName = encodeURIComponent(attachment.originalName);
   res.status(upstream.status).set({
-    "Content-Type": useThumbnail ? "image/webp" : attachment.contentType,
-    "Content-Disposition": `${preview ? "inline" : "attachment"}; filename*=UTF-8''${fileName}`,
-    "Cache-Control": "private, no-store",
-    "Referrer-Policy": "no-referrer",
-    "X-Content-Type-Options": "nosniff",
+    ...baseHeaders,
     ...(upstream.headers.get("content-length")
       ? { "Content-Length": upstream.headers.get("content-length") }
       : {}),
@@ -414,7 +498,30 @@ async function streamContent(attachment, req, res) {
       ? { "Accept-Ranges": upstream.headers.get("accept-ranges") }
       : {}),
   });
-  Readable.fromWeb(upstream.body)
+  if (attachment.contentType === "video/mp4") res.flushHeaders?.();
+  const source = Readable.fromWeb(upstream.body).on("error", () =>
+    res.destroy(),
+  );
+  if (!cacheKey || upstream.status !== 200) return source.pipe(res);
+  let chunks = [];
+  let total = 0;
+  const collector = new Transform({
+    transform(chunk, _encoding, callback) {
+      if (chunks) {
+        total += chunk.length;
+        if (total <= MAX_CACHED_FILE_BYTES) chunks.push(chunk);
+        else chunks = null;
+      }
+      callback(null, chunk);
+    },
+    final(callback) {
+      if (chunks)
+        saveFile(cacheKey, Buffer.concat(chunks), upstream.headers.get("etag"));
+      callback();
+    },
+  });
+  return source
+    .pipe(collector)
     .on("error", () => res.destroy())
     .pipe(res);
 }

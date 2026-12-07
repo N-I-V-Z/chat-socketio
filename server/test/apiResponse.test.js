@@ -58,6 +58,22 @@ test("known storage failures expose a safe code while unexpected failures remain
   assert.equal(unavailable.statusCode, 502);
   assert.equal(unavailable.body.error.code, "FILE_STORAGE_UNAVAILABLE");
 
+  const videoUnavailable = createResponse();
+  errorHandler(
+    httpError(
+      503,
+      "VIDEO_PROCESSING_UNAVAILABLE",
+      "Video processing is unavailable",
+    ),
+    req,
+    videoUnavailable,
+    () => {},
+  );
+  assert.equal(
+    videoUnavailable.body.error.code,
+    "VIDEO_PROCESSING_UNAVAILABLE",
+  );
+
   const unexpected = createResponse();
   errorHandler(new Error("private details"), req, unexpected, () => {});
   assert.equal(unexpected.statusCode, 500);
