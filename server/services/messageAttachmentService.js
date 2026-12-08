@@ -3,6 +3,7 @@ const { createReadStream, createWriteStream } = require("node:fs");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
 const { Readable, Transform, pipeline } = require("node:stream");
 const { promisify } = require("node:util");
 const { Op } = require("sequelize");
@@ -29,6 +30,13 @@ const FILE_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_FILE_CACHE_ITEMS = 100;
 const MAX_FILE_CACHE_BYTES = 16 * 1024 * 1024;
 const MAX_CACHED_FILE_BYTES = 1024 * 1024;
+const RETRYABLE_READ_ERROR_CODES = new Set([
+  "ECONNRESET",
+  "UND_ERR_SOCKET",
+  "EPIPE",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+]);
 const fileCache = new Map();
 let fileCacheBytes = 0;
 
@@ -425,31 +433,43 @@ async function streamContent(attachment, req, res) {
   if (range && !useThumbnail) headers.Range = range;
   if (req.get("if-range") && range) headers["If-Range"] = req.get("if-range");
   let upstream;
-  const started = Date.now();
   const operation = useThumbnail
     ? "attachment-thumbnail"
     : "attachment-download";
-  try {
-    upstream = await fetch(url, {
-      headers,
-      redirect: "error",
-      signal: AbortSignal.timeout(30 * 60 * 1000),
-    });
-  } catch {
-    metrics.fileStorageTimeToHeaders.observe(
-      { operation, status: "network_error" },
-      (Date.now() - started) / 1000,
-    );
-    throw httpError(
-      502,
-      "FILE_STORAGE_UNAVAILABLE",
-      "File storage is unavailable",
-    );
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const started = Date.now();
+    try {
+      upstream = await fetch(url, {
+        headers,
+        redirect: "error",
+        signal: AbortSignal.timeout(30 * 60 * 1000),
+      });
+      metrics.fileStorageTimeToHeaders.observe(
+        { operation, status: String(upstream.status) },
+        (Date.now() - started) / 1000,
+      );
+      break;
+    } catch (error) {
+      const causeCode = error.cause?.code || error.code || "unknown";
+      const retrying =
+        attempt === 1 && RETRYABLE_READ_ERROR_CODES.has(causeCode);
+      metrics.fileStorageTimeToHeaders.observe(
+        { operation, status: "network_error" },
+        (Date.now() - started) / 1000,
+      );
+      logger.warn(
+        { requestId: req.requestId, operation, causeCode, attempt, retrying },
+        "File storage read failed",
+      );
+      if (!retrying)
+        throw httpError(
+          502,
+          "FILE_STORAGE_UNAVAILABLE",
+          "File storage is unavailable",
+        );
+      await delay(200);
+    }
   }
-  metrics.fileStorageTimeToHeaders.observe(
-    { operation, status: String(upstream.status) },
-    (Date.now() - started) / 1000,
-  );
   if (useThumbnail && [202, 503].includes(upstream.status)) {
     const retryAfter = upstream.status === 202 ? "2" : "30";
     await upstream.body?.cancel();

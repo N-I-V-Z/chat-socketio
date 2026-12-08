@@ -253,6 +253,7 @@ test("ticketed file streaming preserves byte range and denies nonmembers", async
   let member = true;
   let active = true;
   let completeUpstream;
+  let fetchAttempts = 0;
   const restores = [
     replace(db.MessageAttachment, "findByPk", async () => attachment),
     replace(db.Users, "findByPk", async () => ({
@@ -264,6 +265,14 @@ test("ticketed file streaming preserves byte range and denies nonmembers", async
     ),
     replace(global, "fetch", async (_url, options) => {
       assert.equal(options.headers.Range, "bytes=10-19");
+      fetchAttempts += 1;
+      if (fetchAttempts === 1) {
+        const error = new TypeError("fetch failed");
+        error.cause = Object.assign(new Error("socket closed"), {
+          code: "ECONNRESET",
+        });
+        throw error;
+      }
       const body = new ReadableStream({
         start(controller) {
           controller.enqueue(Buffer.from("01234"));
@@ -313,6 +322,7 @@ test("ticketed file streaming preserves byte range and denies nonmembers", async
       },
       res,
     );
+    assert.equal(fetchAttempts, 2);
     assert.equal(res.headers["X-Accel-Buffering"], "no");
     assert.equal(res.flushedHeaders, true);
     assert.equal((await firstChunk).toString(), "01234");
@@ -331,6 +341,77 @@ test("ticketed file streaming preserves byte range and denies nonmembers", async
     await assert.rejects(service.resolveTicket(attachmentId, ticket), {
       code: "INVALID_FILE_TICKET",
     });
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("video download stops after one retry when storage keeps resetting connections", async () => {
+  const keys = [
+    "FILE_STORAGE_API_BASE_URL",
+    "FILE_STORAGE_PROJECT_ID",
+    "FILE_STORAGE_API_KEY",
+    "FILE_STORAGE_FOLDER_NAME",
+  ];
+  const previous = Object.fromEntries(
+    keys.map((key) => [key, process.env[key]]),
+  );
+  process.env.FILE_STORAGE_API_BASE_URL = "https://storage.example.com/api/v1";
+  process.env.FILE_STORAGE_PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+  process.env.FILE_STORAGE_API_KEY = "test-key";
+  process.env.FILE_STORAGE_FOLDER_NAME = "dev";
+  let attempts = 0;
+  const warnings = [];
+  const logger = require("../services/logger");
+  const restores = [
+    replace(global, "fetch", async () => {
+      attempts += 1;
+      const error = new TypeError("fetch failed");
+      error.cause = Object.assign(new Error("socket closed"), {
+        code: "ECONNRESET",
+      });
+      throw error;
+    }),
+    replace(logger, "warn", (details) => warnings.push(details)),
+  ];
+  try {
+    await assert.rejects(
+      service.streamContent(
+        {
+          fileId: "22222222-2222-4222-8222-222222222222",
+          contentType: "video/mp4",
+          originalName: "clip.mp4",
+          sizeBytes: 100,
+        },
+        {
+          requestId: "download-test",
+          query: { preview: "1" },
+          get: (name) => (name === "range" ? "bytes=0-" : undefined),
+        },
+        new PassThrough(),
+      ),
+      { statusCode: 502, code: "FILE_STORAGE_UNAVAILABLE" },
+    );
+    assert.equal(attempts, 2);
+    assert.deepEqual(
+      warnings.map(({ requestId, causeCode, retrying }) => ({
+        requestId,
+        causeCode,
+        retrying,
+      })),
+      [
+        { requestId: "download-test", causeCode: "ECONNRESET", retrying: true },
+        {
+          requestId: "download-test",
+          causeCode: "ECONNRESET",
+          retrying: false,
+        },
+      ],
+    );
   } finally {
     restores.reverse().forEach((restore) => restore());
     for (const [key, value] of Object.entries(previous)) {
