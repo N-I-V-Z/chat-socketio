@@ -80,13 +80,29 @@ jobs:
 
           echo "Docker login successful!"
 
-          # Pull image mới
-          echo "Pulling latest images..."
-          docker compose pull
+          # Chỉ pull image ứng dụng; retry lỗi mạng tạm thời từ registry/CDN.
+          pull_with_retry() {
+            local service="$1"
+            local attempt
+            for attempt in 1 2 3; do
+              echo "Pulling $service (attempt $attempt/3)..."
+              if docker compose pull "$service"; then
+                return 0
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "Failed to pull $service after 3 attempts" >&2
+                return 1
+              fi
+              sleep $((attempt * 10))
+            done
+          }
+
+          pull_with_retry server
+          pull_with_retry client
 
           # Deploy
           echo "Deploying containers..."
-          docker compose up -d
+          docker compose up -d --no-deps --pull never server client
 
           # Kiểm tra container
           docker compose ps
