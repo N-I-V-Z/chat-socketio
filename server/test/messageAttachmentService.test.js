@@ -70,6 +70,13 @@ test("storage upload logs upstream HTTP status without logging response body", a
   const filePath = path.join(root, "file.pdf");
   await fs.writeFile(filePath, "pdf-bytes");
   const logs = [];
+  const upstreamBody = JSON.stringify({
+    success: false,
+    error: {
+      code: "STORAGE_PROCESSING_UNAVAILABLE",
+      message: "private upstream details",
+    },
+  });
   const restores = [
     replace(logger, "warn", (fields, message) =>
       logs.push({ fields, message }),
@@ -78,9 +85,13 @@ test("storage upload logs upstream HTTP status without logging response body", a
       global,
       "fetch",
       async () =>
-        new Response("private upstream details", {
+        new Response(upstreamBody, {
           status: 503,
-          headers: { "x-request-id": "storage-request-123" },
+          headers: {
+            "x-request-id": "storage-request-123",
+            "content-type": "application/json",
+            "content-length": String(Buffer.byteLength(upstreamBody)),
+          },
         }),
     ),
   ];
@@ -104,6 +115,10 @@ test("storage upload logs upstream HTTP status without logging response body", a
     assert.equal(logs.length, 1);
     assert.equal(logs[0].fields.stage, "upstream-response");
     assert.equal(logs[0].fields.upstreamStatus, 503);
+    assert.equal(
+      logs[0].fields.upstreamErrorCode,
+      "STORAGE_PROCESSING_UNAVAILABLE",
+    );
     assert.equal(logs[0].fields.upstreamRequestId, "storage-request-123");
     assert.doesNotMatch(
       JSON.stringify(logs),

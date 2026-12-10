@@ -131,6 +131,46 @@ function parseName(value) {
   return name;
 }
 
+async function storageErrorCode(response) {
+  if (
+    !/(?:application\/json|\+json)(?:\s*;|$)/i.test(
+      response.headers.get("content-type") || "",
+    )
+  )
+    return undefined;
+  const length = Number(response.headers.get("content-length"));
+  if (length > 8192 || !response.body) return undefined;
+  const reader = response.body.getReader();
+  const chunks = [];
+  let bytes = 0;
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    void reader.cancel().catch(() => {});
+  }, 1500);
+  timer.unref?.();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (timedOut) return undefined;
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 8192) return undefined;
+      chunks.push(Buffer.from(value));
+    }
+    const code = JSON.parse(Buffer.concat(chunks).toString("utf8"))?.error
+      ?.code;
+    return typeof code === "string" && /^[A-Z][A-Z0-9_]{0,79}$/.test(code)
+      ? code
+      : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+    void reader.cancel().catch(() => {});
+  }
+}
+
 async function uploadToStorage(
   filePath,
   name,
@@ -193,9 +233,11 @@ async function uploadToStorage(
     );
   }
   if (!response.ok) {
+    const upstreamErrorCode = await storageErrorCode(response);
     diagnostic("upstream-response", {
       upstreamStatus: response.status,
       upstreamRequestId: response.headers.get("x-request-id") || undefined,
+      upstreamErrorCode,
     });
     if (response.status === 413)
       throw httpError(413, "FILE_TOO_LARGE", "File exceeds storage limit");
