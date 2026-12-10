@@ -4,7 +4,11 @@ const httpError = require("../utils/httpError");
 const { success } = require("../utils/apiResponse");
 
 function uuid(value) {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value || ""))
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      value || "",
+    )
+  )
     throw httpError(400, "INVALID_UPLOAD_ID", "Invalid upload ID");
   return value;
 }
