@@ -156,12 +156,16 @@ function ChatInput({
                 {item.status === "ready"
                   ? "Sẵn sàng"
                   : item.status === "error"
-                    ? "Lỗi upload"
+                    ? item.uncertain
+                      ? "Cần kiểm tra file"
+                      : item.needsFile
+                        ? "Cần chọn lại file"
+                        : "Lỗi upload"
                     : item.progress >= 100
                       ? "Đang xử lý..."
                       : `${item.progress || 0}%`}
               </span>
-              {item.status === "error" && (
+              {item.status === "error" && !item.uncertain && (
                 <button
                   type="button"
                   disabled={isSending}

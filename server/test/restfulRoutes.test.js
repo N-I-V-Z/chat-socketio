@@ -5,6 +5,7 @@ const conversationRouter = require("../routes/conversationRouter");
 const messageRouter = require("../routes/messageRouter");
 const userRouter = require("../routes/userRouter");
 const attachmentRouter = require("../routes/attachmentRouter");
+const attachmentUploadRouter = require("../routes/attachmentUploadRouter");
 
 function routeSignatures(router) {
   return router.stack.flatMap((layer) => {
@@ -34,10 +35,18 @@ test("API routes use resource paths and HTTP methods for reads and writes", () =
     "DELETE /:attachmentId",
     "GET /:attachmentId/content",
   ]);
+  assert.deepEqual(routeSignatures(attachmentUploadRouter), [
+    "GET /:uploadId",
+    "PUT /:uploadId/chunks",
+    "POST /:uploadId/complete",
+    "DELETE /:uploadId",
+  ]);
   assert.deepEqual(routeSignatures(conversationRouter), [
     "PUT /direct/:otherUserId",
     "GET /unread-summary",
     "GET /:conversationId/messages",
+    "GET /:conversationId/attachment-uploads",
+    "POST /:conversationId/attachment-uploads",
     "PUT /:conversationId/attachments",
     "POST /:conversationId/messages",
     "PUT /:conversationId/read-receipt",

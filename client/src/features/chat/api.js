@@ -47,20 +47,112 @@ export async function uploadConversationAttachment(
   conversationId,
   file,
   onUploadProgress,
+  onSession,
+  shouldContinue = () => true,
 ) {
-  const response = await api.put(
-    `/api/v1/conversations/${conversationId}/attachments`,
-    file,
-    {
-      headers: {
-        "Content-Type": attachmentContentType(file),
-        "X-File-Name": encodeURIComponent(file.name),
+  const session = (
+    await api.post(
+      `/api/v1/conversations/${conversationId}/attachment-uploads`,
+      {
+        originalName: file.name,
+        contentType: attachmentContentType(file),
+        sizeBytes: file.size,
       },
-      onUploadProgress,
-      timeout: 90 * 60 * 1000,
-    },
+    )
+  ).data.data;
+  const base = `/api/v1/attachment-uploads/${session.uploadId}`;
+  onSession?.(session.uploadId);
+  let offset = session.nextOffset;
+  try {
+    while (offset < file.size) {
+      if (!shouldContinue()) throw new Error("UPLOAD_CANCELED");
+      const chunkStart = offset;
+      const end = Math.min(offset + session.chunkSizeBytes, file.size);
+      const chunk = file.slice(offset, end);
+      let attempts = 0;
+      for (;;) {
+        try {
+          const response = await api.put(`${base}/chunks`, chunk, {
+            headers: {
+              "Content-Type": "application/octet-stream",
+              "Content-Range": `bytes ${chunkStart}-${end - 1}/${file.size}`,
+            },
+            timeout: 45000,
+            onUploadProgress: (event) =>
+              onUploadProgress?.({
+                loaded: chunkStart + event.loaded,
+                total: file.size,
+              }),
+          });
+          offset = response.data.data.nextOffset;
+          break;
+        } catch (error) {
+          attempts += 1;
+          if (
+            error.response?.status &&
+            error.response.status < 500 &&
+            error.response.status !== 409
+          )
+            throw error;
+          const current = await api
+            .get(base)
+            .then((response) => response.data.data)
+            .catch(() => null);
+          if (current?.nextOffset >= end) {
+            offset = current.nextOffset;
+            break;
+          }
+          if (current && current.nextOffset !== offset) throw error;
+          if (attempts >= 3) throw error;
+          const waitMs = attempts * 1000;
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+        }
+      }
+      onUploadProgress?.({ loaded: offset, total: file.size });
+    }
+  } catch (error) {
+    await api.delete(base).catch(() => {});
+    throw error;
+  }
+  try {
+    await api.post(`${base}/complete`);
+  } catch (error) {
+    const current = await api
+      .get(base)
+      .then((response) => response.data.data)
+      .catch(() => null);
+    if (!current || current.status === "receiving") throw error;
+  }
+  for (;;) {
+    if (!shouldContinue()) throw new Error("UPLOAD_CANCELED");
+    const status = (await api.get(base)).data.data;
+    if (status.status === "ready") return { attachmentId: status.attachmentId };
+    if (["failed", "uncertain", "canceled"].includes(status.status)) {
+      const error = new Error(status.errorCode || "UPLOAD_PROCESSING_FAILED");
+      error.code =
+        status.status === "uncertain"
+          ? "UPLOAD_RESULT_UNKNOWN"
+          : status.errorCode;
+      throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+}
+
+export async function listConversationAttachmentUploads(conversationId) {
+  const response = await api.get(
+    `/api/v1/conversations/${conversationId}/attachment-uploads`,
   );
   return response.data.data;
+}
+
+export async function getAttachmentUpload(uploadId) {
+  const response = await api.get(`/api/v1/attachment-uploads/${uploadId}`);
+  return response.data.data;
+}
+
+export async function cancelAttachmentUpload(uploadId) {
+  await api.delete(`/api/v1/attachment-uploads/${uploadId}`);
 }
 
 export async function getAttachmentTicket(attachmentId) {
