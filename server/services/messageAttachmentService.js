@@ -131,7 +131,28 @@ function parseName(value) {
   return name;
 }
 
-async function uploadToStorage(filePath, name, contentType, sizeBytes, config) {
+async function uploadToStorage(
+  filePath,
+  name,
+  contentType,
+  sizeBytes,
+  config,
+  context = {},
+) {
+  const startedAt = Date.now();
+  let streamedFileBytes = 0;
+  const diagnostic = (stage, details = {}) =>
+    logger.warn(
+      {
+        operation: "attachment-upload",
+        uploadId: context.uploadId,
+        stage,
+        elapsedMs: Date.now() - startedAt,
+        streamedFileBytes,
+        ...details,
+      },
+      "File storage upload failed",
+    );
   const boundary = `chat-${randomUUID()}`;
   const safeName = name.replace(/["\r\n]/g, "_");
   const prefix = Buffer.from(
@@ -140,7 +161,10 @@ async function uploadToStorage(filePath, name, contentType, sizeBytes, config) {
   const suffix = Buffer.from(`\r\n--${boundary}--\r\n`);
   async function* body() {
     yield prefix;
-    for await (const chunk of createReadStream(filePath)) yield chunk;
+    for await (const chunk of createReadStream(filePath)) {
+      streamedFileBytes += chunk.length;
+      yield chunk;
+    }
     yield suffix;
   }
   let response;
@@ -158,7 +182,10 @@ async function uploadToStorage(filePath, name, contentType, sizeBytes, config) {
       redirect: "error",
       signal: AbortSignal.timeout(60 * 60 * 1000),
     });
-  } catch {
+  } catch (error) {
+    diagnostic("transport", {
+      causeCode: error.cause?.code || error.code || error.name || "unknown",
+    });
     throw httpError(
       502,
       "FILE_STORAGE_UNAVAILABLE",
@@ -166,6 +193,10 @@ async function uploadToStorage(filePath, name, contentType, sizeBytes, config) {
     );
   }
   if (!response.ok) {
+    diagnostic("upstream-response", {
+      upstreamStatus: response.status,
+      upstreamRequestId: response.headers.get("x-request-id") || undefined,
+    });
     if (response.status === 413)
       throw httpError(413, "FILE_TOO_LARGE", "File exceeds storage limit");
     if ([400, 415, 422].includes(response.status))
@@ -180,6 +211,7 @@ async function uploadToStorage(filePath, name, contentType, sizeBytes, config) {
   try {
     payload = await response.json();
   } catch {
+    diagnostic("invalid-json", { upstreamStatus: response.status });
     throw httpError(
       502,
       "FILE_STORAGE_UNAVAILABLE",
@@ -199,6 +231,16 @@ async function uploadToStorage(filePath, name, contentType, sizeBytes, config) {
     file.contentType !== contentType ||
     !file.folderId
   ) {
+    diagnostic("invalid-response", {
+      upstreamStatus: response.status,
+      fileStatus: typeof file?.status === "string" ? file.status : undefined,
+      hasFileId: Boolean(file?.id),
+      hasFolderId: Boolean(file?.folderId),
+      sizeMatches: Number(file?.sizeBytes) === sizeBytes,
+      contentTypeMatches: file?.contentType === contentType,
+      projectMatches:
+        file?.projectId?.toLowerCase() === config.projectId.toLowerCase(),
+    });
     throw httpError(
       502,
       "FILE_STORAGE_UNAVAILABLE",
