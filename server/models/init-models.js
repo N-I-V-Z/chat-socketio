@@ -8,6 +8,7 @@ var _AuditLog = require("./AuditLog");
 var _MessageReadReceipt = require("./MessageReadReceipt");
 var _OutboxEvent = require("./OutboxEvent");
 var _MessageAttachment = require("./MessageAttachment");
+var _AttachmentUpload = require("./AttachmentUpload");
 
 function initModels(sequelize) {
   var Message = _Message(sequelize, DataTypes);
@@ -19,6 +20,7 @@ function initModels(sequelize) {
   var MessageReadReceipt = _MessageReadReceipt(sequelize, DataTypes);
   var OutboxEvent = _OutboxEvent(sequelize, DataTypes);
   var MessageAttachment = _MessageAttachment(sequelize, DataTypes);
+  var AttachmentUpload = _AttachmentUpload(sequelize, DataTypes);
   Message.hasMany(MessageAttachment, {
     as: "Attachments",
     foreignKey: "MessageId",
@@ -79,6 +81,7 @@ function initModels(sequelize) {
     MessageReadReceipt,
     OutboxEvent,
     MessageAttachment,
+    AttachmentUpload,
   };
 }
 module.exports = initModels;

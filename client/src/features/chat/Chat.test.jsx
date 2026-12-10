@@ -66,6 +66,7 @@ const mockSocket = {
 
 let queryClient;
 let intersectionObservers;
+let uploadSequence;
 
 class MockIntersectionObserver {
   constructor(callback, options) {
@@ -115,6 +116,7 @@ function renderChat() {
 
 beforeEach(() => {
   intersectionObservers = [];
+  uploadSequence = 0;
   refreshAccessToken.mockReset();
   Object.defineProperty(window, "matchMedia", {
     writable: true,
@@ -133,6 +135,17 @@ beforeEach(() => {
   });
   io.mockReturnValue(mockSocket);
   api.post.mockImplementation((path, payload) => {
+    if (path === "/api/v1/conversations/55/attachment-uploads") {
+      return Promise.resolve({
+        data: {
+          data: {
+            uploadId: `test-upload-${++uploadSequence}`,
+            nextOffset: 0,
+            chunkSizeBytes: 4,
+          },
+        },
+      });
+    }
     if (path === "/api/v1/conversations/55/messages") {
       return Promise.resolve({
         data: {
@@ -148,6 +161,8 @@ beforeEach(() => {
     return Promise.resolve({ data: { data: {} } });
   });
   api.put.mockImplementation((_path, payload) => {
+    if (_path.endsWith("/chunks"))
+      return Promise.resolve({ data: { data: { nextOffset: payload.size } } });
     if (_path === "/api/v1/conversations/direct/9") {
       return Promise.resolve({
         data: { data: { conversationId: 55 } },
@@ -169,31 +184,37 @@ beforeEach(() => {
   api.get.mockImplementation((path) =>
     Promise.resolve({
       data: {
-        data:
-          path === "/api/v1/users"
+        data: path.startsWith("/api/v1/attachment-uploads/")
+          ? {
+              status: "ready",
+              attachmentId: "33333333-3333-4333-8333-333333333333",
+            }
+          : path === "/api/v1/users"
             ? [{ userId: 9, userName: "member" }]
-            : path === "/api/v1/conversations/unread-summary"
+            : path === "/api/v1/conversations/55/attachment-uploads"
               ? []
-              : {
-                  items: [
-                    {
-                      MessageId: 1,
-                      ConversationId: 55,
-                      SenderId: 7,
-                      MessageText: "Tin nhắn của tôi",
-                      readReceipts: [],
-                    },
-                    {
-                      MessageId: 2,
-                      ConversationId: 55,
-                      SenderId: 9,
-                      MessageText: "Tin nhắn của bạn",
-                      readReceipts: [],
-                    },
-                  ],
-                  hasMore: false,
-                  nextCursor: null,
-                },
+              : path === "/api/v1/conversations/unread-summary"
+                ? []
+                : {
+                    items: [
+                      {
+                        MessageId: 1,
+                        ConversationId: 55,
+                        SenderId: 7,
+                        MessageText: "Tin nhắn của tôi",
+                        readReceipts: [],
+                      },
+                      {
+                        MessageId: 2,
+                        ConversationId: 55,
+                        SenderId: 9,
+                        MessageText: "Tin nhắn của bạn",
+                        readReceipts: [],
+                      },
+                    ],
+                    hasMore: false,
+                    nextCursor: null,
+                  },
       },
     }),
   );
@@ -369,10 +390,10 @@ test("uploads a file and sends a file-only message using its attachment ID", asy
   api.put.mockImplementation((path) => {
     if (path === "/api/v1/conversations/direct/9")
       return Promise.resolve({ data: { data: { conversationId: 55 } } });
-    if (path === "/api/v1/conversations/55/attachments")
+    if (path.endsWith("/chunks"))
       return Promise.resolve({
         data: {
-          data: { attachmentId: "33333333-3333-4333-8333-333333333333" },
+          data: { nextOffset: 3 },
         },
       });
     return Promise.resolve({ data: { data: {} } });
@@ -418,7 +439,7 @@ test("uploads two files at once and starts the next when a slot is free", async 
   api.put.mockImplementation((path) => {
     if (path === "/api/v1/conversations/direct/9")
       return Promise.resolve({ data: { data: { conversationId: 55 } } });
-    if (path === "/api/v1/conversations/55/attachments")
+    if (path.endsWith("/chunks"))
       return new Promise((resolve) => pending.push(resolve));
     return Promise.resolve({ data: { data: {} } });
   });
@@ -434,14 +455,14 @@ test("uploads two files at once and starts the next when a slot is free", async 
   });
   await waitFor(() => expect(pending).toHaveLength(2));
   pending[1]({
-    data: { data: { attachmentId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" } },
+    data: { data: { nextOffset: 3 } },
   });
   await waitFor(() => expect(pending).toHaveLength(3));
   pending[2]({
-    data: { data: { attachmentId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" } },
+    data: { data: { nextOffset: 3 } },
   });
   pending[0]({
-    data: { data: { attachmentId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } },
+    data: { data: { nextOffset: 3 } },
   });
   await waitFor(() => expect(screen.getAllByText("Sẵn sàng")).toHaveLength(3));
 });

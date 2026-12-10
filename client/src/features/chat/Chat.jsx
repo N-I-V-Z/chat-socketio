@@ -23,6 +23,9 @@ import {
   listChatUsers,
   sendConversationMessage,
   uploadConversationAttachment,
+  listConversationAttachmentUploads,
+  getAttachmentUpload,
+  cancelAttachmentUpload,
   attachmentContentType,
   discardConversationAttachment,
 } from "./api";
@@ -149,6 +152,90 @@ const Chat = () => {
       ? parsedConversationId
       : null;
   const hasValidConversationId = conversationId !== null;
+  useEffect(() => {
+    if (!hasValidConversationId || !hasValidUserId) return;
+    let stopped = false;
+    const restore = async () => {
+      try {
+        const sessions =
+          await listConversationAttachmentUploads(conversationId);
+        if (stopped || !Array.isArray(sessions)) return;
+        setAttachmentsByPeer((current) => {
+          const existing = current[draftKey] || [];
+          const known = new Set(existing.map((entry) => entry.uploadId));
+          const restored = sessions
+            .filter((session) => !known.has(session.uploadId))
+            .map((session) => ({
+              localId: session.uploadId,
+              uploadId: session.uploadId,
+              file: { name: session.originalName },
+              attachmentId: session.attachmentId,
+              uncertain: session.status === "uncertain",
+              status:
+                session.status === "ready"
+                  ? "ready"
+                  : ["failed", "uncertain", "receiving"].includes(
+                        session.status,
+                      )
+                    ? "error"
+                    : "uploading",
+              needsFile: ["failed", "uncertain", "receiving"].includes(
+                session.status,
+              ),
+              progress: 100,
+            }));
+          return restored.length
+            ? { ...current, [draftKey]: [...existing, ...restored] }
+            : current;
+        });
+      } catch {
+        /* Retain the local draft if restoration is unavailable. */
+      }
+    };
+    void restore();
+    return () => {
+      stopped = true;
+    };
+  }, [conversationId, draftKey, hasValidConversationId, hasValidUserId]);
+  useEffect(() => {
+    if (!hasValidConversationId) return;
+    const poll = async () => {
+      const active = (attachmentsByPeer[draftKey] || []).filter(
+        (item) =>
+          item.uploadId && item.status === "uploading" && item.progress >= 100,
+      );
+      for (const item of active) {
+        try {
+          const session = await getAttachmentUpload(item.uploadId);
+          if (
+            !["ready", "failed", "uncertain", "canceled"].includes(
+              session.status,
+            )
+          )
+            continue;
+          setAttachmentsByPeer((current) => ({
+            ...current,
+            [draftKey]: (current[draftKey] || []).map((entry) =>
+              entry.localId === item.localId
+                ? {
+                    ...entry,
+                    status: session.status === "ready" ? "ready" : "error",
+                    attachmentId: session.attachmentId,
+                    uncertain: session.status === "uncertain",
+                  }
+                : entry,
+            ),
+          }));
+        } catch {
+          /* The next poll can recover a temporary network error. */
+        }
+      }
+    };
+    const timer = setInterval(() => {
+      void poll();
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [attachmentsByPeer, conversationId, draftKey, hasValidConversationId]);
   const conversationQueryKey = hasValidConversationId
     ? queryKeys.conversation(conversationId)
     : ["conversation", "disabled"];
@@ -377,6 +464,19 @@ const Chat = () => {
               ),
             }));
           },
+          (uploadId) => {
+            if (removedUploadIdsRef.current.has(item.localId)) {
+              void cancelAttachmentUpload(uploadId).catch(() => {});
+              return;
+            }
+            setAttachmentsByPeer((current) => ({
+              ...current,
+              [key]: (current[key] || []).map((entry) =>
+                entry.localId === item.localId ? { ...entry, uploadId } : entry,
+              ),
+            }));
+          },
+          () => !removedUploadIdsRef.current.has(item.localId),
         );
         if (removedUploadIdsRef.current.delete(item.localId)) {
           try {
@@ -399,17 +499,23 @@ const Chat = () => {
               : entry,
           ),
         }));
-      } catch {
+      } catch (error) {
         if (removedUploadIdsRef.current.delete(item.localId)) return;
+        const uncertain = error.code === "UPLOAD_RESULT_UNKNOWN";
         setAttachmentsByPeer((current) => ({
           ...current,
           [key]: (current[key] || []).map((entry) =>
             entry.localId === item.localId
-              ? { ...entry, status: "error" }
+              ? { ...entry, status: "error", uncertain }
               : entry,
           ),
         }));
-        toast("Không thể upload file. Vui lòng thử lại.", "error");
+        toast(
+          uncertain
+            ? "Chưa rõ kết quả lưu file. Vui lòng kiểm tra trước khi tải lại."
+            : "Không thể upload file. Vui lòng thử lại.",
+          "error",
+        );
       }
     },
     [toast],
@@ -499,8 +605,12 @@ const Chat = () => {
         void discardConversationAttachment(item.attachmentId).catch(() =>
           toast("Không thể dọn file đã bỏ. Vui lòng thử lại sau.", "error"),
         );
-      else if (item?.status === "uploading")
+      else if (item?.status === "uploading") {
         removedUploadIdsRef.current.add(localId);
+        if (item.uploadId)
+          void cancelAttachmentUpload(item.uploadId).catch(() => {});
+      } else if (item?.uploadId)
+        void cancelAttachmentUpload(item.uploadId).catch(() => {});
       setAttachmentsByPeer((current) => ({
         ...current,
         [draftKey]: (current[draftKey] || []).filter(
@@ -517,6 +627,19 @@ const Chat = () => {
         (entry) => entry.localId === localId,
       );
       if (!item || !hasValidConversationId) return;
+      if (item.uncertain) {
+        toast(
+          "Kết quả lưu file chưa rõ. Vui lòng kiểm tra trước khi tải lại.",
+          "error",
+        );
+        return;
+      }
+      if (!(item.file instanceof File)) {
+        toast("Vui lòng chọn lại file để tải lên.", "error");
+        return;
+      }
+      if (item.uploadId)
+        void cancelAttachmentUpload(item.uploadId).catch(() => {});
       setAttachmentsByPeer((current) => ({
         ...current,
         [draftKey]: (current[draftKey] || []).map((entry) =>
@@ -533,6 +656,7 @@ const Chat = () => {
       draftKey,
       hasValidConversationId,
       enqueueUpload,
+      toast,
     ],
   );
 

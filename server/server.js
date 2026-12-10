@@ -21,11 +21,13 @@ const auditLogService = require("./services/auditLogService");
 const logger = require("./services/logger");
 const metrics = require("./services/metrics");
 const attachmentService = require("./services/messageAttachmentService");
+const attachmentUploadService = require("./services/attachmentUploadService");
 
 let adapterReady = false;
 let stopAdapter = null;
 let stopRetention = null;
 let attachmentCleanupTimer = null;
+let stopAttachmentWorker = null;
 let adapterRetry = null;
 let adapterConnecting = null;
 let adapterEventsAttached = false;
@@ -87,6 +89,7 @@ async function shutdown() {
   if (adapterRetry) clearInterval(adapterRetry);
   stopRetention?.();
   if (attachmentCleanupTimer) clearInterval(attachmentCleanupTimer);
+  stopAttachmentWorker?.();
   io.disconnectSockets(true);
   if (server.listening) await new Promise((resolve) => server.close(resolve));
   const results = await Promise.allSettled([
@@ -113,6 +116,7 @@ async function startServer() {
     adapterRetry.unref?.();
     await chatEventPipeline.start();
     stopRetention = auditLogService.startRetentionCleanup();
+    stopAttachmentWorker = await attachmentUploadService.startWorker();
     attachmentCleanupTimer = setInterval(
       () => {
         void attachmentService

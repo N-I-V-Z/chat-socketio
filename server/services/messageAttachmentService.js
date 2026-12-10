@@ -682,4 +682,9 @@ module.exports = {
   streamContent,
   cleanupExpired,
   MAX_BYTES,
+  ALLOWED_TYPES,
+  storageConfig,
+  parseName,
+  uploadToStorage,
+  purge,
 };

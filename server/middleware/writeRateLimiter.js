@@ -19,7 +19,14 @@ module.exports = async (req, res, next) => {
       /* Authentication middleware handles invalid tokens. */
     }
     const key = userId ? `http:user:${userId}` : `http:ip:${req.ip}`;
-    if (!(await rateLimiter.allow(key, 120, 60, "http_write"))) {
+    const isChunk =
+      /^\/api\/v1\/attachment-uploads\/[0-9a-f-]+\/chunks(?:\?|$)/i.test(
+        req.originalUrl,
+      );
+    const allowed = isChunk
+      ? await rateLimiter.allow(`${key}:chunks`, 300, 60, "http_upload_chunk")
+      : await rateLimiter.allow(key, 120, 60, "http_write");
+    if (!allowed) {
       return failure(res, 429, "RATE_LIMITED", "Too many requests");
     }
     return next();

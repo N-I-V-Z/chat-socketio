@@ -3,6 +3,7 @@ const conversationController = require("../controller/conversationController");
 const requireAccessToken = require("../middleware/requireAccessToken");
 const requireTrustedOrigin = require("../middleware/requireTrustedOrigin");
 const attachmentController = require("../controller/attachmentController");
+const attachmentUploadController = require("../controller/attachmentUploadController");
 
 router.use(requireAccessToken);
 router.put(
@@ -11,6 +12,15 @@ router.put(
 );
 router.get("/unread-summary", conversationController.getUnreadSummary);
 router.get("/:conversationId/messages", conversationController.getMessages);
+router.get(
+  "/:conversationId/attachment-uploads",
+  attachmentUploadController.list,
+);
+router.post(
+  "/:conversationId/attachment-uploads",
+  requireTrustedOrigin,
+  attachmentUploadController.create,
+);
 router.put(
   "/:conversationId/attachments",
   requireTrustedOrigin,

@@ -1,5 +1,7 @@
 # Asynchronous Attachment Upload Implementation Plan
 
+> Superseded by `docs/superpowers/plans/2026-12-08-chunked-attachment-upload.md`: production ngắt request trước khi nhận đủ body, nên cần chunking cùng xử lý bất đồng bộ.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Trả lời upload sau khi nhận đủ body, xử lý MP4 và File Storage Platform trong job bền vững, cho client theo dõi đến khi attachment sẵn sàng.
