@@ -7,6 +7,7 @@ const path = require("node:path");
 const db = require("../models");
 const service = require("../services/messageAttachmentService");
 const videoFaststart = require("../services/videoFaststart");
+const logger = require("../services/logger");
 
 function replace(target, key, value) {
   const original = target[key];
@@ -15,6 +16,119 @@ function replace(target, key, value) {
     target[key] = original;
   };
 }
+
+test("storage upload logs a safe transport diagnostic for an ambiguous failure", async () => {
+  const root = await fs.mkdtemp(
+    path.join(os.tmpdir(), "storage-diagnostic-test-"),
+  );
+  const filePath = path.join(root, "file.pdf");
+  await fs.writeFile(filePath, "pdf-bytes");
+  const logs = [];
+  const restores = [
+    replace(logger, "warn", (fields, message) =>
+      logs.push({ fields, message }),
+    ),
+    replace(global, "fetch", async () => {
+      throw Object.assign(new Error("fetch failed"), {
+        cause: { code: "ECONNRESET" },
+      });
+    }),
+  ];
+  try {
+    await assert.rejects(
+      service.uploadToStorage(
+        filePath,
+        "file.pdf",
+        "application/pdf",
+        9,
+        {
+          root: "https://storage.example.com/api/v1/projects/project/files",
+          key: "secret-test-key",
+          folder: "prod",
+          projectId: "11111111-1111-4111-8111-111111111111",
+        },
+        { uploadId: "22222222-2222-4222-8222-222222222222" },
+      ),
+      { code: "FILE_STORAGE_UNAVAILABLE" },
+    );
+    assert.equal(logs.length, 1);
+    assert.equal(
+      logs[0].fields.uploadId,
+      "22222222-2222-4222-8222-222222222222",
+    );
+    assert.equal(logs[0].fields.stage, "transport");
+    assert.equal(logs[0].fields.causeCode, "ECONNRESET");
+    assert.doesNotMatch(JSON.stringify(logs), /secret-test-key/);
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("storage upload logs upstream HTTP status without logging response body", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "storage-status-test-"));
+  const filePath = path.join(root, "file.pdf");
+  await fs.writeFile(filePath, "pdf-bytes");
+  const logs = [];
+  const upstreamBody = JSON.stringify({
+    success: false,
+    error: {
+      code: "STORAGE_PROCESSING_UNAVAILABLE",
+      message: "private upstream details",
+    },
+  });
+  const restores = [
+    replace(logger, "warn", (fields, message) =>
+      logs.push({ fields, message }),
+    ),
+    replace(
+      global,
+      "fetch",
+      async () =>
+        new Response(upstreamBody, {
+          status: 503,
+          headers: {
+            "x-request-id": "storage-request-123",
+            "content-type": "application/json",
+            "content-length": String(Buffer.byteLength(upstreamBody)),
+          },
+        }),
+    ),
+  ];
+  try {
+    await assert.rejects(
+      service.uploadToStorage(
+        filePath,
+        "file.pdf",
+        "application/pdf",
+        9,
+        {
+          root: "https://storage.example.com/api/v1/projects/project/files",
+          key: "secret-test-key",
+          folder: "prod",
+          projectId: "11111111-1111-4111-8111-111111111111",
+        },
+        { uploadId: "22222222-2222-4222-8222-222222222222" },
+      ),
+      { code: "FILE_STORAGE_UNAVAILABLE" },
+    );
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].fields.stage, "upstream-response");
+    assert.equal(logs[0].fields.upstreamStatus, 503);
+    assert.equal(
+      logs[0].fields.upstreamErrorCode,
+      "STORAGE_PROCESSING_UNAVAILABLE",
+    );
+    assert.equal(logs[0].fields.upstreamRequestId, "storage-request-123");
+    assert.doesNotMatch(
+      JSON.stringify(logs),
+      /secret-test-key|private upstream details/,
+    );
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
 
 test("uploads one bounded file to the configured folder and persists only its metadata", async () => {
   const keys = [

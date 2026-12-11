@@ -413,6 +413,7 @@ async function processJob(row) {
       row.contentType,
       uploadFile.sizeBytes,
       attachments.storageConfig(),
+      { uploadId },
     );
     uploadedFileId = file.id;
     await db.sequelize.transaction(async (transaction) => {
