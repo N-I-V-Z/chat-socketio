@@ -16,6 +16,7 @@ const videoFaststart = require("./videoFaststart");
 
 const pipe = promisify(pipeline);
 const MAX_BYTES = 512 * 1024 * 1024;
+const ONE_SHOT_MAX_BYTES = 30 * 1024 * 1024;
 const ALLOWED_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -180,6 +181,12 @@ async function uploadToStorage(
   config,
   context = {},
 ) {
+  if (sizeBytes > ONE_SHOT_MAX_BYTES)
+    throw httpError(
+      413,
+      "FILE_TOO_LARGE",
+      "Use attachment upload sessions for files over 30 MiB",
+    );
   const startedAt = Date.now();
   let streamedFileBytes = 0;
   const diagnostic = (stage, details = {}) =>
@@ -331,9 +338,13 @@ async function upload(conversationId, userId, req) {
     declaredSize !== null &&
     (!Number.isSafeInteger(declaredSize) ||
       declaredSize < 1 ||
-      declaredSize > MAX_BYTES)
+      declaredSize > ONE_SHOT_MAX_BYTES)
   )
-    throw httpError(413, "FILE_TOO_LARGE", "File must be 1 byte to 512 MiB");
+    throw httpError(
+      413,
+      "FILE_TOO_LARGE",
+      "Use attachment upload sessions for files over 30 MiB",
+    );
   if (activeUploads >= MAX_ACTIVE_UPLOADS)
     throw httpError(429, "UPLOAD_BUSY", "Too many uploads; try again shortly");
   activeUploads += 1;
@@ -349,9 +360,13 @@ async function upload(conversationId, userId, req) {
         transform(chunk, _encoding, callback) {
           sizeBytes += chunk.length;
           callback(
-            sizeBytes <= MAX_BYTES
+            sizeBytes <= ONE_SHOT_MAX_BYTES
               ? null
-              : httpError(413, "FILE_TOO_LARGE", "File exceeds 512 MiB"),
+              : httpError(
+                  413,
+                  "FILE_TOO_LARGE",
+                  "Use attachment upload sessions for files over 30 MiB",
+                ),
             chunk,
           );
         },
@@ -767,6 +782,7 @@ module.exports = {
   streamContent,
   cleanupExpired,
   MAX_BYTES,
+  ONE_SHOT_MAX_BYTES,
   ALLOWED_TYPES,
   storageConfig,
   parseName,

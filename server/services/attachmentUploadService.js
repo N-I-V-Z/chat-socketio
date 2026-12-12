@@ -10,8 +10,6 @@ const logger = require("./logger");
 const videoFaststart = require("./videoFaststart");
 const storageSessions = require("./fileStorageUploadSession");
 
-const ONE_SHOT_MAX_BYTES = 30 * 1024 * 1024;
-
 const CHUNK_SIZE = 4 * 1024 * 1024;
 const STAGING_LIMIT = 2 * 1024 * 1024 * 1024;
 const MIN_FREE = 1024 * 1024 * 1024;
@@ -418,7 +416,10 @@ async function processJob(row) {
     }
     storageStarted = true;
     let file;
-    if (resumingSession || uploadFile.sizeBytes > ONE_SHOT_MAX_BYTES) {
+    if (
+      resumingSession ||
+      uploadFile.sizeBytes > attachments.ONE_SHOT_MAX_BYTES
+    ) {
       if (!resumingSession) {
         row.storageSource =
           uploadFile.path === optimizedPath(uploadId)
