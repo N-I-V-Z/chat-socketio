@@ -343,13 +343,7 @@ async function searchMessages(
   }
 
   const rows = await db.Message.findAll({
-    attributes: [
-      "MessageId",
-      "ConversationId",
-      "SenderId",
-      "MessageText",
-      "Timestamp",
-    ],
+    attributes: ["MessageId", "SenderId", "MessageText", "Timestamp"],
     where: {
       ConversationId: conversationId,
       ...(beforeMessageId === null

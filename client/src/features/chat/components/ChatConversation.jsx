@@ -193,31 +193,30 @@ function ChatConversation({
               </button>
             </div>
           )}
-          {isSearchOpen ? (
+          {isSearchOpen && (
             <MessageSearch
-              key={conversationId}
               conversationId={conversationId}
               currentUserId={currentUserId}
               selectedUserName={selectedUserName}
             />
-          ) : (
-            <MessageList
-              key={conversationId}
-              currentUserId={currentUserId}
-              isDirectConversationPending={directConversationQuery.isPending}
-              isDirectConversationSuccess={directConversationQuery.isSuccess}
-              isFetchingPreviousPage={isFetchingPreviousPage}
-              isFetchPreviousPageError={isFetchPreviousPageError}
-              isMessagesPending={isMessagesPending}
-              loadOlderMessages={loadOlderMessages}
-              hasMessages={messages.length > 0}
-              messageGroups={messageGroups}
-              messageListRef={messageListRef}
-              onScroll={onMessageListScroll}
-              selectedUserName={selectedUserName}
-              latestSeenMessageId={latestSeenMessageId}
-            />
           )}
+          <MessageList
+            key={conversationId}
+            isSearchOpen={isSearchOpen}
+            currentUserId={currentUserId}
+            isDirectConversationPending={directConversationQuery.isPending}
+            isDirectConversationSuccess={directConversationQuery.isSuccess}
+            isFetchingPreviousPage={isFetchingPreviousPage}
+            isFetchPreviousPageError={isFetchPreviousPageError}
+            isMessagesPending={isMessagesPending}
+            loadOlderMessages={loadOlderMessages}
+            hasMessages={messages.length > 0}
+            messageGroups={messageGroups}
+            messageListRef={messageListRef}
+            onScroll={onMessageListScroll}
+            selectedUserName={selectedUserName}
+            latestSeenMessageId={latestSeenMessageId}
+          />
           <ChatInput
             key={draftKey}
             canSend={hasValidConversationId}

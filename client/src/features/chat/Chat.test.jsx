@@ -389,6 +389,91 @@ test("changing conversation closes the previous message search", async () => {
   ).not.toBeInTheDocument();
 });
 
+test("closing search keeps message visibility tracking and scroll position", async () => {
+  renderChat();
+  fireEvent.click(await screen.findByRole("button", { name: "member" }));
+  await screen.findByText("Tin nhắn của bạn");
+  const log = screen.getByRole("log", { name: "Tin nhắn với member" });
+  log.scrollTop = 73;
+  fireEvent.click(
+    screen.getByRole("button", { name: "Tìm trong cuộc trò chuyện" }),
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Đóng tìm kiếm tin nhắn" }),
+  );
+  const restoredLog = screen.getByRole("log", { name: "Tin nhắn với member" });
+  expect(restoredLog).toBe(log);
+  expect(restoredLog.scrollTop).toBe(73);
+  const target = restoredLog.querySelector('[data-message-id="2"]');
+  const observer = intersectionObservers.find((item) =>
+    item.targets.includes(target),
+  );
+  expect(observer).toBeDefined();
+  act(() => observer.trigger(target));
+  await waitFor(() =>
+    expect(api.put).toHaveBeenCalledWith(
+      "/api/v1/conversations/55/read-receipt",
+      { upToMessageId: 2 },
+    ),
+  );
+});
+
+test("repeating a search refreshes results after a new matching message", async () => {
+  const baseGet = api.get.getMockImplementation();
+  let searches = 0;
+  api.get.mockImplementation((path, options) => {
+    if (path === "/api/v1/conversations/55/messages/search") {
+      searches += 1;
+      return Promise.resolve({
+        data: {
+          data: {
+            items:
+              searches === 1
+                ? []
+                : [
+                    {
+                      MessageId: 120,
+                      SenderId: 9,
+                      MessageText: "Tin vừa gửi",
+                      Timestamp: "2026-12-01T10:00:00Z",
+                    },
+                  ],
+            hasMore: false,
+            nextCursor: null,
+          },
+        },
+      });
+    }
+    return baseGet(path, options);
+  });
+  renderChat();
+  queryClient.setDefaultOptions({
+    queries: { retry: false, staleTime: 30_000 },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "member" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Tìm trong cuộc trò chuyện" }),
+  );
+  fireEvent.change(
+    screen.getByRole("searchbox", { name: "Tìm nội dung tin nhắn" }),
+    { target: { value: "Tin vừa" } },
+  );
+  expect(
+    await screen.findByText("Không tìm thấy tin nhắn phù hợp."),
+  ).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Đóng tìm kiếm tin nhắn" }),
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Tìm trong cuộc trò chuyện" }),
+  );
+  fireEvent.change(
+    screen.getByRole("searchbox", { name: "Tìm nội dung tin nhắn" }),
+    { target: { value: "Tin vừa" } },
+  );
+  expect(await screen.findByText("Tin vừa gửi")).toBeInTheDocument();
+});
+
 test("switches between the contact list and conversation view", async () => {
   renderChat();
 

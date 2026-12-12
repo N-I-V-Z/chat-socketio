@@ -88,6 +88,7 @@ const MemoizedMessageItem = memo(
 
 function MessageList({
   currentUserId,
+  isSearchOpen,
   hasMessages,
   isDirectConversationPending,
   isDirectConversationSuccess,
@@ -135,7 +136,11 @@ function MessageList({
     <div
       ref={messageListRef}
       onScroll={onScroll}
-      className="flex-1 space-y-3 overflow-y-auto bg-gradient-to-b from-white/[0.015] to-transparent px-4 py-5 sm:px-7 sm:py-7 xl:px-10"
+      className={
+        isSearchOpen
+          ? "hidden"
+          : "flex-1 space-y-3 overflow-y-auto bg-gradient-to-b from-white/[0.015] to-transparent px-4 py-5 sm:px-7 sm:py-7 xl:px-10"
+      }
       role="log"
       aria-label={`Tin nhắn với ${selectedUserName}`}
       aria-live="polite"

@@ -21,6 +21,7 @@ function MessageSearch({ conversationId, currentUserId, selectedUserName }) {
     queryFn: ({ pageParam }) =>
       searchConversationMessages(conversationId, query, pageParam),
     enabled: isValid,
+    staleTime: 0,
     initialPageParam: null,
     getNextPageParam: (page) => (page.hasMore ? page.nextCursor : undefined),
   });

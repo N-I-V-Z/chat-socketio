@@ -75,7 +75,6 @@ test("message search uses a literal query within one conversation and pages by I
     assert.deepEqual(options.order, [["MessageId", "DESC"]]);
     assert.deepEqual(options.attributes, [
       "MessageId",
-      "ConversationId",
       "SenderId",
       "MessageText",
       "Timestamp",
