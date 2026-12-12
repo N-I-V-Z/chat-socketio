@@ -1,5 +1,9 @@
 import { queryKeys } from "../../../shared/api/queryKeys";
-import { appendSocketMessage, applyConversationRead } from "./chatQueryCache";
+import {
+  appendSocketMessage,
+  applyConversationRead,
+  applyMessageChange,
+} from "./chatQueryCache";
 
 function createQueryClient(initialKey, initialValue) {
   const cache = new Map([[JSON.stringify(initialKey), initialValue]]);
@@ -11,6 +15,7 @@ function createQueryClient(initialKey, initialValue) {
     setQueryData(key, value) {
       cache.set(JSON.stringify(key), value);
     },
+    invalidateQueries() {},
   };
 }
 
@@ -45,12 +50,68 @@ test("Socket.IO message updates the corresponding cached conversation once", () 
       ConversationId: 44,
       SenderId: 9,
       MessageText: "reply",
+      replyToMessageId: null,
+      replyTo: null,
+      editedAt: null,
+      deletedAt: null,
+      revision: 0,
       Timestamp: null,
       readReceipts: [],
     },
   ]);
   expect(appendSocketMessage(queryClient, 4, event)).toBe(true);
   expect(queryClient.getQueryData(queryKey).pages[0].items).toHaveLength(2);
+});
+
+test("message changes replace text, revoke files and ignore older revisions", () => {
+  const key = queryKeys.conversation(44);
+  const client = createQueryClient(key, {
+    pages: [
+      {
+        items: [
+          {
+            MessageId: 2,
+            SenderId: 9,
+            MessageText: "secret",
+            attachments: [{ attachmentId: "a" }],
+            revision: 0,
+          },
+          {
+            MessageId: 3,
+            SenderId: 4,
+            replyToMessageId: 2,
+            replyTo: { MessageId: 2, MessageText: "secret" },
+          },
+        ],
+      },
+    ],
+  });
+  const event = {
+    conversationId: 44,
+    messageId: 2,
+    senderId: 9,
+    receiverId: 4,
+    revision: 2,
+    deletedAt: "now",
+    message: null,
+  };
+  expect(applyMessageChange(client, 4, event)).toBe(true);
+  expect(client.getQueryData(key).pages[0].items[0]).toMatchObject({
+    MessageText: null,
+    attachments: [],
+    revision: 2,
+  });
+  expect(
+    client.getQueryData(key).pages[0].items[1].replyTo.MessageText,
+  ).toBeNull();
+  expect(
+    applyMessageChange(client, 4, {
+      ...event,
+      revision: 1,
+      deletedAt: null,
+      message: "old",
+    }),
+  ).toBe(false);
 });
 
 test("conversation read events update only messages up to the read cursor", () => {

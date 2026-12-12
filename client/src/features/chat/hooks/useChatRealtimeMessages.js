@@ -3,6 +3,7 @@ import { queryKeys } from "../../../shared/api/queryKeys";
 import {
   appendSocketMessage,
   applyConversationRead,
+  applyMessageChange,
 } from "../utils/chatQueryCache";
 
 function useChatRealtimeMessages({ socket, queryClient, currentUserIdRef }) {
@@ -23,6 +24,9 @@ function useChatRealtimeMessages({ socket, queryClient, currentUserIdRef }) {
         event.upToMessageId,
         event.readAt,
       );
+    };
+    const handleMessageChanged = (event) => {
+      applyMessageChange(queryClient, currentUserIdRef.current, event);
     };
     const handlePresenceChanged = (event) => {
       const userId = Number(event?.userId);
@@ -48,10 +52,12 @@ function useChatRealtimeMessages({ socket, queryClient, currentUserIdRef }) {
     };
 
     socket.on("receiveMessage", handleReceiveMessage);
+    socket.on("messageChanged", handleMessageChanged);
     socket.on("conversationRead", handleConversationRead);
     socket.on("presenceChanged", handlePresenceChanged);
     return () => {
       socket.off("receiveMessage", handleReceiveMessage);
+      socket.off("messageChanged", handleMessageChanged);
       socket.off("conversationRead", handleConversationRead);
       socket.off("presenceChanged", handlePresenceChanged);
     };

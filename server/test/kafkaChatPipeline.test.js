@@ -134,6 +134,11 @@ test("outbox relay publishes acknowledged events and consumer fans them to user 
       conversationId: 55,
       messageId: 3,
       message: "hello",
+      replyToMessageId: null,
+      replyTo: null,
+      editedAt: null,
+      deletedAt: null,
+      revision: 0,
       attachments: [],
       timestamp: new Date("2026-01-02T03:04:05.000Z"),
       senderName: "nivz",
@@ -142,6 +147,24 @@ test("outbox relay publishes acknowledged events and consumer fans them to user 
   } finally {
     await pipeline.stop();
   }
+});
+
+test("changed events emit the current revision and tombstone", async () => {
+  const { calls, pipeline } = createPipelineFakes();
+  await pipeline.consumeMessage(
+    Buffer.from(
+      JSON.stringify({
+        ...outboxPayload,
+        eventId: "8a65ec09-f34b-41fd-9e4e-1d6652abdf21",
+        eventType: "chat.message.changed",
+      }),
+    ),
+  );
+  assert.deepEqual(
+    calls.emits.map((item) => item.eventName),
+    ["messageChanged", "messageChanged"],
+  );
+  assert.equal(calls.emits[0].payload.revision, 0);
 });
 
 test("outbox failures release the claim and schedule bounded retries", async () => {

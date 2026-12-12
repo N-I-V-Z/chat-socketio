@@ -80,7 +80,7 @@ function appendSocketMessage(queryClient, currentUserId, event) {
     receiverId < 1 ||
     !Number.isSafeInteger(conversationId) ||
     conversationId < 1 ||
-    typeof event.message !== "string"
+    (typeof event.message !== "string" && event.deletedAt == null)
   ) {
     return false;
   }
@@ -94,10 +94,86 @@ function appendSocketMessage(queryClient, currentUserId, event) {
     ConversationId: conversationId,
     SenderId: senderId,
     MessageText: event.message,
+    replyToMessageId: event.replyToMessageId ?? null,
+    replyTo: event.replyTo ?? null,
+    editedAt: event.editedAt ?? null,
+    deletedAt: event.deletedAt ?? null,
+    revision: Number(event.revision || 0),
     ...(event.attachments?.length ? { attachments: event.attachments } : {}),
     Timestamp: event.timestamp ?? null,
     readReceipts: [],
   });
+}
+
+function applyMessageChange(queryClient, currentUserId, event) {
+  const userId = Number(currentUserId);
+  const conversationId = Number(event?.conversationId);
+  const messageId = Number(event?.messageId ?? event?.MessageId);
+  const senderId = Number(event?.senderId ?? event?.SenderId);
+  const revision = Number(event?.revision);
+  if (
+    ![userId, conversationId, messageId, senderId].every(
+      (id) => Number.isSafeInteger(id) && id > 0,
+    ) ||
+    !Number.isSafeInteger(revision) ||
+    revision < 1 ||
+    (senderId !== userId && Number(event.receiverId) !== userId)
+  )
+    return false;
+  const queryKey = queryKeys.conversation(conversationId);
+  const current = queryClient.getQueryData(queryKey);
+  if (!current?.pages) return false;
+  let changed = false;
+  let found = false;
+  const pages = current.pages.map((page) => {
+    if (!Array.isArray(page.items)) return page;
+    const items = page.items.map((item) => {
+      if (Number(item.MessageId) === messageId) {
+        found = true;
+        if (Number(item.revision || 0) >= revision) return item;
+        changed = true;
+        return {
+          ...item,
+          MessageText: event.deletedAt
+            ? null
+            : (event.message ?? event.MessageText),
+          attachments: event.deletedAt
+            ? []
+            : (event.attachments ?? item.attachments),
+          editedAt: event.editedAt ?? null,
+          deletedAt: event.deletedAt ?? null,
+          revision,
+          replyToMessageId: event.replyToMessageId ?? item.replyToMessageId,
+          replyTo: event.replyTo ?? item.replyTo,
+        };
+      }
+      if (
+        Number(item.replyToMessageId) === messageId &&
+        Number(item.replyTo?.revision || 0) < revision
+      ) {
+        changed = true;
+        return {
+          ...item,
+          replyTo: {
+            ...item.replyTo,
+            MessageId: messageId,
+            MessageText: event.deletedAt
+              ? null
+              : (event.message ?? event.MessageText),
+            deletedAt: event.deletedAt ?? null,
+            revision,
+          },
+        };
+      }
+      return item;
+    });
+    return items.some((item, index) => item !== page.items[index])
+      ? { ...page, items }
+      : page;
+  });
+  if (changed) queryClient.setQueryData(queryKey, { ...current, pages });
+  if (!found) queryClient.invalidateQueries({ queryKey });
+  return changed;
 }
 
 function applyConversationRead(
@@ -166,4 +242,5 @@ export {
   appendSocketMessage,
   appendUniqueMessage,
   applyConversationRead,
+  applyMessageChange,
 };
