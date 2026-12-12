@@ -744,7 +744,7 @@ test("keeps a draft with its recipient when switching conversations", async () =
   );
 });
 
-test("shows realtime connection state and gates call actions", async () => {
+test("shows reconnecting state only when needed and gates call actions", async () => {
   renderChat();
   fireEvent.click(await screen.findByRole("button", { name: "member" }));
   const callButton = screen.getByRole("button", {
@@ -757,7 +757,8 @@ test("shows realtime connection state and gates call actions", async () => {
     ([event]) => event === "connect",
   )[1];
   act(() => onConnect());
-  expect(screen.getByText("Đã kết nối")).toBeInTheDocument();
+  expect(screen.queryByText("Đã kết nối")).not.toBeInTheDocument();
+  expect(screen.queryByText("Đang kết nối lại")).not.toBeInTheDocument();
   expect(callButton).toBeEnabled();
 });
 

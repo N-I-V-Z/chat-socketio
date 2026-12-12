@@ -117,21 +117,18 @@ function ChatConversation({
               <span className="hidden sm:inline">Tìm tin nhắn</span>
             </Button>
           )}
-          <span
-            role="status"
-            className="mr-1 inline-flex items-center gap-2 text-xs font-medium text-muted"
-          >
+          {!isSocketConnected && (
             <span
-              aria-hidden="true"
-              className={cn(
-                "size-2 rounded-full",
-                isSocketConnected
-                  ? "animate-pulse bg-success motion-reduce:animate-none"
-                  : "bg-danger",
-              )}
-            />
-            {isSocketConnected ? "Đã kết nối" : "Đang kết nối lại"}
-          </span>
+              role="status"
+              className="mr-1 inline-flex items-center gap-2 text-xs font-medium text-muted"
+            >
+              <span
+                aria-hidden="true"
+                className="size-2 rounded-full bg-danger"
+              />
+              Đang kết nối lại
+            </span>
+          )}
           {hasValidReceiver && (
             <>
               <Button
