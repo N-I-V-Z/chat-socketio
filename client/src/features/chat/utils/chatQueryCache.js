@@ -105,6 +105,25 @@ function appendSocketMessage(queryClient, currentUserId, event) {
   });
 }
 
+function invalidateMessageSearch(queryClient, conversationId, messageId) {
+  if (typeof queryClient.getQueriesData !== "function") return;
+  for (const [searchKey, searchData] of queryClient.getQueriesData({
+    queryKey: ["message-search", conversationId],
+  })) {
+    if (!searchData?.pages) continue;
+    const searchPages = searchData.pages.map((page) => ({
+      ...page,
+      items:
+        page.items?.filter((item) => Number(item.MessageId) !== messageId) ||
+        [],
+    }));
+    queryClient.setQueryData(searchKey, { ...searchData, pages: searchPages });
+  }
+  queryClient.invalidateQueries({
+    queryKey: ["message-search", conversationId],
+  });
+}
+
 function applyMessageChange(queryClient, currentUserId, event) {
   const userId = Number(currentUserId);
   const conversationId = Number(event?.conversationId);
@@ -122,7 +141,10 @@ function applyMessageChange(queryClient, currentUserId, event) {
     return false;
   const queryKey = queryKeys.conversation(conversationId);
   const current = queryClient.getQueryData(queryKey);
-  if (!current?.pages) return false;
+  if (!current?.pages) {
+    invalidateMessageSearch(queryClient, conversationId, messageId);
+    return false;
+  }
   let changed = false;
   let found = false;
   const pages = current.pages.map((page) => {
@@ -173,6 +195,7 @@ function applyMessageChange(queryClient, currentUserId, event) {
   });
   if (changed) queryClient.setQueryData(queryKey, { ...current, pages });
   if (!found) queryClient.invalidateQueries({ queryKey });
+  invalidateMessageSearch(queryClient, conversationId, messageId);
   return changed;
 }
 

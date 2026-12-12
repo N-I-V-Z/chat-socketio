@@ -101,6 +101,38 @@ test("reply creation stores the target ID after verifying it is active", async (
   }
 });
 
+test("retrying a client message ID cannot silently change its reply target", async () => {
+  const restores = [
+    replace(db.Message, "findOne", async () => ({
+      MessageId: 11,
+      ConversationId: 55,
+      MessageText: "hello",
+      replyToMessageId: 10,
+    })),
+    replace(
+      require("../services/messageAttachmentService"),
+      "requireParticipant",
+      async () => undefined,
+    ),
+    replace(
+      require("../services/messageAttachmentService"),
+      "attachmentsForMessages",
+      async () => new Map(),
+    ),
+  ];
+  try {
+    await assert.rejects(
+      messageService.addMessageToConversation(7, 55, "hello", {
+        clientMessageId: "44444444-4444-4444-8444-444444444444",
+        replyToMessageId: 12,
+      }),
+      (error) => error.statusCode === 409,
+    );
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+  }
+});
+
 test("history replaces stale cached content and resolves a removed reply target", async () => {
   const deletedAt = new Date("2026-12-12T10:00:00Z");
   const cachedPage = {
@@ -314,6 +346,102 @@ test("unsend leaves a tombstone and revokes attached files", async () => {
     assert.ok(result.deletedAt);
     assert.equal(result.revision, 1);
     assert.equal(revoked.cleanupState, "revoked");
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+  }
+});
+
+test("previously issued file tickets cannot resolve after unsend", async () => {
+  const attachments = require("../services/messageAttachmentService");
+  const jwt = require("jsonwebtoken");
+  const previousSecret = process.env.CHAT_FILE_TICKET_SECRET;
+  process.env.CHAT_FILE_TICKET_SECRET =
+    "test-secret-with-at-least-thirty-two-characters";
+  const attachmentId = "44444444-4444-4444-8444-444444444444";
+  const restores = [
+    replace(db.MessageAttachment, "findByPk", async () => ({
+      attachmentId,
+      MessageId: 20,
+      cleanupState: "revoked",
+      conversationId: 55,
+    })),
+    replace(db.Users, "findByPk", async () => ({ userId: 7, isActive: true })),
+  ];
+  try {
+    const ticket = jwt.sign(
+      { attachmentId, userId: 7, purpose: "chat-file" },
+      process.env.CHAT_FILE_TICKET_SECRET,
+      { audience: "chat-file", expiresIn: "10m" },
+    );
+    await assert.rejects(
+      attachments.resolveTicket(attachmentId, ticket),
+      (error) => error.statusCode === 404,
+    );
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+    if (previousSecret === undefined)
+      delete process.env.CHAT_FILE_TICKET_SECRET;
+    else process.env.CHAT_FILE_TICKET_SECRET = previousSecret;
+  }
+});
+
+test("ticket issuance rejects a file whose parent message was removed", async () => {
+  const attachments = require("../services/messageAttachmentService");
+  const restores = [
+    replace(db.MessageAttachment, "findByPk", async () => ({
+      MessageId: 20,
+      cleanupState: "attached",
+      conversationId: 55,
+    })),
+    replace(db.ConversationParticipant, "findOne", async () => ({ userId: 7 })),
+    replace(db.Message, "findByPk", async () => ({ deletedAt: new Date() })),
+  ];
+  try {
+    await assert.rejects(
+      attachments.issueTicket("file", 7),
+      (error) => error.statusCode === 404,
+    );
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+  }
+});
+
+test("search filters unsent messages", async () => {
+  let condition;
+  const restores = [
+    replace(db.ConversationParticipant, "findOne", async () => ({
+      conversationId: 55,
+    })),
+    replace(db.Message, "findAll", async ({ where }) => {
+      condition = where;
+      return [];
+    }),
+  ];
+  try {
+    await messageService.searchMessages(7, 55, "secret");
+    assert.equal(condition.deletedAt, null);
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+  }
+});
+
+test("legacy history does not expose a cached message after unsend", async () => {
+  const restores = [
+    replace(
+      require("../services/conversationService"),
+      "getOrCreateDirectConversation",
+      async () => ({ conversationId: 55 }),
+    ),
+    replace(require("../services/cacheService"), "getOrLoad", async () => [
+      { MessageId: 20, MessageText: "secret" },
+    ]),
+    replace(db.Message, "findAll", async () => [
+      { MessageId: 20, MessageText: null, deletedAt: new Date() },
+    ]),
+  ];
+  try {
+    const rows = await messageService.getAllMessageOfRoom(7, 9);
+    assert.equal(rows[0].MessageText, null);
   } finally {
     restores.reverse().forEach((restore) => restore());
   }

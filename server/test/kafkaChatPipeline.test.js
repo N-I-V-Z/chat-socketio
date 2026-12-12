@@ -14,7 +14,7 @@ const outboxPayload = {
   recipientUserIds: [9],
 };
 
-function createPipelineFakes({ send } = {}) {
+function createPipelineFakes({ send, message: messageOverride } = {}) {
   const calls = { emits: [], marks: [], queries: [], sent: [] };
   const consumerHandlers = {};
   const db = {
@@ -41,14 +41,16 @@ function createPipelineFakes({ send } = {}) {
       async findByPk(messageId, options) {
         assert.equal(messageId, outboxPayload.messageId);
         assert.equal(options.include[0].as, "Sender");
-        return {
-          MessageId: messageId,
-          ConversationId: outboxPayload.conversationId,
-          SenderId: outboxPayload.senderId,
-          MessageText: "hello",
-          Timestamp: new Date("2026-01-02T03:04:05.000Z"),
-          Sender: { userName: "nivz" },
-        };
+        return (
+          messageOverride || {
+            MessageId: messageId,
+            ConversationId: outboxPayload.conversationId,
+            SenderId: outboxPayload.senderId,
+            MessageText: "hello",
+            Timestamp: new Date("2026-01-02T03:04:05.000Z"),
+            Sender: { userName: "nivz" },
+          }
+        );
       },
     },
   };
@@ -150,7 +152,16 @@ test("outbox relay publishes acknowledged events and consumer fans them to user 
 });
 
 test("changed events emit the current revision and tombstone", async () => {
-  const { calls, pipeline } = createPipelineFakes();
+  const { calls, pipeline } = createPipelineFakes({
+    message: {
+      MessageId: 3,
+      ConversationId: 55,
+      SenderId: 7,
+      MessageText: "stale",
+      deletedAt: new Date("2026-12-12T10:00:00Z"),
+      revision: 2,
+    },
+  });
   await pipeline.consumeMessage(
     Buffer.from(
       JSON.stringify({
@@ -164,7 +175,9 @@ test("changed events emit the current revision and tombstone", async () => {
     calls.emits.map((item) => item.eventName),
     ["messageChanged", "messageChanged"],
   );
-  assert.equal(calls.emits[0].payload.revision, 0);
+  assert.equal(calls.emits[0].payload.revision, 2);
+  assert.equal(calls.emits[0].payload.message, null);
+  assert.deepEqual(calls.emits[0].payload.attachments, []);
 });
 
 test("outbox failures release the claim and schedule bounded retries", async () => {

@@ -80,6 +80,8 @@ async function sendMessageInTransaction({
       const attachments = byId.get(String(existing.MessageId)) || [];
       if (
         existing.MessageText !== message ||
+        Number(existing.replyToMessageId || 0) !==
+          Number(replyToMessageId || 0) ||
         attachments.map((item) => item.attachmentId).join(",") !==
           attachmentIds.join(",")
       )
@@ -250,6 +252,7 @@ async function sendMessageInTransaction({
           message,
           attachmentIds,
           clientMessageId,
+          replyToMessageId,
         });
     }
     throw error;
@@ -574,7 +577,7 @@ const messageService = {
         receiverId,
       );
 
-    return cacheService.getOrLoad(
+    const cached = await cacheService.getOrLoad(
       conversationKey(userId, receiverId),
       MESSAGE_HISTORY_TTL_SECONDS,
       () =>
@@ -586,6 +589,26 @@ const messageService = {
           ],
         }),
     );
+    if (!cached.length) return cached;
+    const current = await db.Message.findAll({
+      where: {
+        ConversationId: conversation.conversationId,
+        MessageId: cached.map((row) => row.MessageId),
+      },
+    });
+    const byId = new Map(
+      current.map((row) => {
+        const plain = toPlainMessage(row);
+        return [String(plain.MessageId), plain];
+      }),
+    );
+    return cached.map((row) => {
+      const plain = toPlainMessage(row);
+      const fresh = byId.get(String(plain.MessageId));
+      return fresh
+        ? { ...fresh, MessageText: fresh.deletedAt ? null : fresh.MessageText }
+        : { ...plain, MessageText: null, deletedAt: new Date() };
+    });
   },
 
   getMessagePage,

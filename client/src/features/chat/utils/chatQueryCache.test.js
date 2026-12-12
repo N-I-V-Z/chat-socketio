@@ -114,6 +114,30 @@ test("message changes replace text, revoke files and ignore older revisions", ()
   ).toBe(false);
 });
 
+test("unsend immediately removes stale search results even without cached history", () => {
+  const key = ["message-search", 44, "secret"];
+  const client = createQueryClient(key, {
+    pages: [{ items: [{ MessageId: 2, MessageText: "secret" }] }],
+  });
+  client.getQueriesData = ({ queryKey }) =>
+    [...client.cache]
+      .filter(([encoded]) => {
+        const parsed = JSON.parse(encoded);
+        return parsed[0] === queryKey[0] && parsed[1] === queryKey[1];
+      })
+      .map(([encoded, value]) => [JSON.parse(encoded), value]);
+  applyMessageChange(client, 4, {
+    conversationId: 44,
+    messageId: 2,
+    senderId: 9,
+    receiverId: 4,
+    revision: 1,
+    deletedAt: "now",
+  });
+  expect(client.getQueryData(key).pages[0].items).toEqual([]);
+  expect(client.getQueryData(queryKeys.conversation(44))).toBeUndefined();
+});
+
 test("conversation read events update only messages up to the read cursor", () => {
   const queryKey = queryKeys.conversation(44);
   const queryClient = createQueryClient(queryKey, {
