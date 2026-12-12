@@ -5,6 +5,48 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 
+test("storage session persistence adds nullable recovery fields", async () => {
+  const db = require("../models");
+  const fields = db.AttachmentUpload.rawAttributes;
+  assert.equal(fields.storageSessionId.type.key, "UUID");
+  assert.equal(fields.storageSource.type.key, "STRING");
+  assert.equal(fields.storageSizeBytes.type.key, "BIGINT");
+  assert.equal(fields.storageRetryAt.type.key, "DATE");
+  for (const name of [
+    "storageSessionId",
+    "storageSource",
+    "storageSizeBytes",
+    "storageRetryAt",
+  ])
+    assert.equal(fields[name].allowNull, true);
+});
+
+test("storage session persistence migration adds and removes only recovery columns", async () => {
+  const migration = require("../migrations/20261212000001-add-storage-upload-session");
+  const added = [];
+  const removed = [];
+  const queryInterface = {
+    addColumn: async (table, name, definition) =>
+      added.push([table, name, definition.allowNull]),
+    removeColumn: async (table, name) => removed.push([table, name]),
+  };
+  await migration.up(queryInterface);
+  assert.deepEqual(
+    added.map((item) => item[1]),
+    ["storageSessionId", "storageSource", "storageSizeBytes", "storageRetryAt"],
+  );
+  assert.ok(
+    added.every(
+      ([table, , nullable]) => table === "AttachmentUploads" && nullable,
+    ),
+  );
+  await migration.down(queryInterface);
+  assert.deepEqual(
+    removed.map((item) => item[1]),
+    added.map((item) => item[1]).reverse(),
+  );
+});
+
 test("MP4 sessions reserve space for both original and faststart copies", () => {
   const { reservedBytesFor } = require("../services/attachmentUploadService");
   assert.equal(
