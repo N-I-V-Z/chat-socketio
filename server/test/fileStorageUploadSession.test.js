@@ -29,11 +29,13 @@ const readyFile = (size) => ({
   folderId: "44444444-4444-4444-8444-444444444444",
 });
 
-test("storage session sends sequential 4 MiB parts with digest and waits for READY", async () => {
+test("storage session sends a 50 MiB file in 13 sequential parts with digest and waits for READY", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "storage-session-"));
   const file = path.join(dir, "file.pdf");
-  const size = 4 * 1024 * 1024 + 3;
-  await fs.writeFile(file, Buffer.alloc(size, 7));
+  const size = 50 * 1024 * 1024;
+  const handle = await fs.open(file, "w");
+  await handle.truncate(size);
+  await handle.close();
   const originalFetch = global.fetch;
   const calls = [];
   let created = false;
@@ -64,7 +66,7 @@ test("storage session sends sequential 4 MiB parts with digest and waits for REA
       assert.equal(created, true);
       const number = Number(pathname.split("/").at(-1));
       const bytes = Buffer.from(await new Response(init.body).arrayBuffer());
-      assert.equal(bytes.length, number === 0 ? 4194304 : 3);
+      assert.equal(bytes.length, number === 12 ? 2097152 : 4194304);
       assert.equal(init.headers["Content-Length"], String(bytes.length));
       assert.equal(init.headers["Content-Type"], "application/octet-stream");
       assert.equal(
@@ -117,7 +119,7 @@ test("storage session sends sequential 4 MiB parts with digest and waits for REA
     );
     assert.equal(result.state, "ready");
     assert.equal(result.file.id, fileId);
-    assert.equal(calls.filter((call) => call.startsWith("PUT ")).length, 2);
+    assert.equal(calls.filter((call) => call.startsWith("PUT ")).length, 13);
   } finally {
     global.fetch = originalFetch;
     await fs.rm(dir, { recursive: true, force: true });
@@ -275,6 +277,54 @@ test("storage session rejects a changed staged file before sending parts", async
       { code: "STORAGE_SESSION_INCONSISTENT" },
     );
     assert.equal(putCalled, false);
+  } finally {
+    global.fetch = originalFetch;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("storage session verifies every acknowledged part after restart", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "storage-all-parts-"));
+  const file = path.join(dir, "file.pdf");
+  const size = 4194305;
+  await fs.writeFile(
+    file,
+    Buffer.concat([Buffer.alloc(4194304, 1), Buffer.from([2])]),
+  );
+  const lastHash = createHash("sha256")
+    .update(Buffer.from([2]))
+    .digest("hex");
+  const originalFetch = global.fetch;
+  let completed = false;
+  global.fetch = async (url, init) => {
+    if (init.method === "GET")
+      return envelope({
+        id: sessionId,
+        state: "uploading",
+        offsetBytes: size,
+        parts: [
+          {
+            number: 0,
+            sha256: createHash("sha256")
+              .update(Buffer.alloc(4194304, 9))
+              .digest("hex"),
+          },
+          { number: 1, sha256: lastHash },
+        ],
+      });
+    completed = true;
+    throw new Error(`unexpected request ${url}`);
+  };
+  try {
+    await assert.rejects(
+      uploadSession(file, "file.pdf", "application/pdf", size, config, {
+        sessionId,
+        onCreated: async () => {},
+        shouldCancel: async () => false,
+      }),
+      { code: "STORAGE_SESSION_INCONSISTENT" },
+    );
+    assert.equal(completed, false);
   } finally {
     global.fetch = originalFetch;
     await fs.rm(dir, { recursive: true, force: true });

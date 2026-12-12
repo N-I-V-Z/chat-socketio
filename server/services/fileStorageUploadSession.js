@@ -183,14 +183,16 @@ async function uploadSession(
     let offset = Number(session.offsetBytes);
     if (offset > 0) {
       const lastNumber = Math.floor((offset - 1) / PART_SIZE);
-      const prior = await readPart(handle, lastNumber, sizeBytes);
-      verifyLastPart(
-        session,
-        lastNumber,
-        createHash("sha256").update(prior).digest("hex"),
-      );
       if (offset !== Math.min(sizeBytes, (lastNumber + 1) * PART_SIZE))
         throw inconsistent();
+      for (let number = 0; number <= lastNumber; number += 1) {
+        const prior = await readPart(handle, number, sizeBytes);
+        verifyLastPart(
+          session,
+          number,
+          createHash("sha256").update(prior).digest("hex"),
+        );
+      }
     }
     while (offset < sizeBytes) {
       if (await options.shouldCancel()) {

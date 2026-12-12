@@ -321,6 +321,55 @@ test("upstream session worker defers a temporary storage outage without discardi
   }
 });
 
+test("cancel after storage READY stays uncertain when cleanup credentials are missing", async () => {
+  const service = require("../services/attachmentUploadService");
+  const attachments = require("../services/messageAttachmentService");
+  const sessions = require("../services/fileStorageUploadSession");
+  const db = require("../models");
+  const row = {
+    uploadId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    conversationId: 1,
+    uploaderId: 1,
+    originalName: "large.pdf",
+    contentType: "application/pdf",
+    sizeBytes: 31 * 1024 * 1024,
+    storageSizeBytes: 31 * 1024 * 1024,
+    storageSource: "original",
+    storageSessionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    status: "uploading",
+    cancelRequested: true,
+    async save() {
+      return this;
+    },
+    async reload() {
+      return this;
+    },
+  };
+  const originalUpload = sessions.uploadSession;
+  const originalConfig = attachments.storageConfig;
+  const originalTransaction = db.sequelize.transaction;
+  const originalKey = process.env.FILE_STORAGE_CLEANUP_API_KEY;
+  delete process.env.FILE_STORAGE_CLEANUP_API_KEY;
+  sessions.uploadSession = async () => ({
+    state: "ready",
+    file: { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" },
+  });
+  attachments.storageConfig = () => ({});
+  db.sequelize.transaction = async (callback) => callback({});
+  try {
+    await service.processJob(row);
+    assert.equal(row.status, "uncertain");
+    assert.equal(row.errorCode, "UPLOAD_CANCELED");
+  } finally {
+    sessions.uploadSession = originalUpload;
+    attachments.storageConfig = originalConfig;
+    db.sequelize.transaction = originalTransaction;
+    if (originalKey === undefined)
+      delete process.env.FILE_STORAGE_CLEANUP_API_KEY;
+    else process.env.FILE_STORAGE_CLEANUP_API_KEY = originalKey;
+  }
+});
+
 test("cancel while storage is active records a cancellation request", async () => {
   const service = require("../services/attachmentUploadService");
   const attachments = require("../services/messageAttachmentService");

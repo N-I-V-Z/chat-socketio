@@ -501,7 +501,11 @@ async function processJob(row) {
         );
       return;
     }
-    if (error.code === "UPLOAD_CANCELED" && row.storageSessionId)
+    if (
+      error.code === "UPLOAD_CANCELED" &&
+      row.storageSessionId &&
+      !uploadedFileId
+    )
       storageStarted = false;
     if (uploadedFileId && process.env.FILE_STORAGE_CLEANUP_API_KEY) {
       try {
