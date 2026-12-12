@@ -86,6 +86,8 @@ Kafka events contain identifiers rather than message bodies. Consumers load the 
 
 The authenticated conversation API exposes unread counts per peer and accepts a `upToMessageId` cursor to mark messages read. The cursor must belong to the conversation, and receipt writes are idempotent. Existing messages are backfilled as read for current participants during migration because their historical read state is unknown. The chat marks a cursor after its message becomes sufficiently visible, displays unread badges beside contacts, and shows “Đã xem” for the latest outgoing message the other participant has read. Group-chat UI is not included.
 
+Participants can search message text within their current conversation using `GET /api/v1/conversations/:conversationId/messages/search?q=...&beforeMessageId=...`. Queries are trimmed and must contain 2–100 characters. Results include the sender and timestamp, with at most 30 matches per page and an exclusive `nextCursor` for older matches. Search reads the database, including messages not loaded in the browser, and does not mark results as read. Check query latency with production-sized conversations before choosing a full-text index.
+
 - `GET /api/v1/users` lists users available to the authenticated user with a current `isOnline` flag; `GET /api/v1/users/me` returns the current user.
 
 - `GET /api/v1/messages?receiverId={userId}` lists direct messages; `POST /api/v1/messages` creates one.
