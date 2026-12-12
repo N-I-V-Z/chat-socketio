@@ -122,8 +122,10 @@ test("latest message page queries 31 rows and returns 30 in chronological order"
   let cacheRequest;
   restores.push(
     replace(db.Message, "findAll", async (options) => {
-      queryOptions = options;
-      return rows;
+      if (!queryOptions) queryOptions = options;
+      return Array.isArray(options.where.MessageId)
+        ? rows.filter((row) => options.where.MessageId.includes(row.MessageId))
+        : rows;
     }),
     replace(db.MessageReadReceipt, "findAll", async () => [
       { MessageId: 21, UserId: 3, readAt: new Date("2026-01-02T03:04:05Z") },
@@ -169,8 +171,10 @@ test("older message pages use an exclusive cursor and report no further pages", 
   let cacheKey;
   restores.push(
     replace(db.Message, "findAll", async (options) => {
-      queryOptions = options;
-      return rows;
+      if (!queryOptions) queryOptions = options;
+      return Array.isArray(options.where.MessageId)
+        ? rows.filter((row) => options.where.MessageId.includes(row.MessageId))
+        : rows;
     }),
     replace(db.MessageReadReceipt, "findAll", async () => []),
     replace(db.MessageAttachment, "findAll", async () => []),
@@ -217,6 +221,7 @@ test("cached message pages load current read receipts outside the shared cache",
       return [{ MessageId: 10, UserId: 7, readAt: null }];
     }),
     replace(db.MessageAttachment, "findAll", async () => []),
+    replace(db.Message, "findAll", async () => createRows([10])),
   ];
 
   try {

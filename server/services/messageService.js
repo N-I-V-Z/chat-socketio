@@ -60,6 +60,7 @@ async function sendMessageInTransaction({
   message,
   attachmentIds = [],
   clientMessageId = null,
+  replyToMessageId = null,
 }) {
   if (clientMessageId) {
     const existing = await db.Message.findOne({
@@ -152,11 +153,29 @@ async function sendMessageInTransaction({
             "One or more files are unavailable",
           );
       }
+      if (replyToMessageId !== null) {
+        const target = await db.Message.findOne({
+          where: { MessageId: replyToMessageId },
+          transaction,
+        });
+        if (
+          !target ||
+          Number(target.ConversationId) !== Number(resolvedConversationId) ||
+          target.deletedAt
+        ) {
+          throw httpError(
+            404,
+            "REPLY_TARGET_NOT_FOUND",
+            "Reply target not found",
+          );
+        }
+      }
       const savedMessage = await db.Message.create(
         {
           ConversationId: resolvedConversationId,
           SenderId: senderId,
           MessageText: message,
+          ...(replyToMessageId !== null ? { replyToMessageId } : {}),
           ...(clientMessageId ? { clientMessageId } : {}),
         },
         { transaction },
@@ -276,6 +295,10 @@ async function getMessagePage(userId, conversationId, beforeMessageId = null) {
           "SenderId",
           "MessageText",
           "Timestamp",
+          "replyToMessageId",
+          "editedAt",
+          "deletedAt",
+          "revision",
         ],
         where,
         order: [["MessageId", "DESC"]],
@@ -298,13 +321,68 @@ async function getMessagePage(userId, conversationId, beforeMessageId = null) {
 
   if (page.items.length === 0) return page;
 
+  const pageIds = page.items.map(({ MessageId }) => MessageId);
+  const freshRows = await db.Message.findAll({
+    attributes: [
+      "MessageId",
+      "ConversationId",
+      "SenderId",
+      "MessageText",
+      "Timestamp",
+      "replyToMessageId",
+      "editedAt",
+      "deletedAt",
+      "revision",
+    ],
+    where: { ConversationId: conversationId, MessageId: pageIds },
+  });
+  const freshById = new Map(
+    freshRows.map((row) => {
+      const item = toPlainMessage(row);
+      return [String(item.MessageId), item];
+    }),
+  );
+  const freshItems = page.items.map(
+    (cached) =>
+      freshById.get(String(cached.MessageId)) || {
+        MessageId: cached.MessageId,
+        ConversationId: conversationId,
+        SenderId: cached.SenderId,
+        MessageText: null,
+        deletedAt: new Date(),
+        revision: cached.revision ?? 0,
+      },
+  );
+  const replyIds = [
+    ...new Set(freshItems.map((item) => item.replyToMessageId).filter(Boolean)),
+  ];
+  const replyRows = replyIds.length
+    ? await db.Message.findAll({
+        attributes: ["MessageId", "SenderId", "MessageText", "deletedAt"],
+        where: { ConversationId: conversationId, MessageId: replyIds },
+      })
+    : [];
+  const repliesById = new Map(
+    replyRows.map((row) => {
+      const item = toPlainMessage(row);
+      return [
+        String(item.MessageId),
+        {
+          ...item,
+          MessageText: item.deletedAt ? null : item.MessageText,
+        },
+      ];
+    }),
+  );
   const attachmentsById = await attachmentService.attachmentsForMessages(
-    page.items.map(({ MessageId }) => MessageId),
+    freshItems
+      .filter((item) => !item.deletedAt)
+      .map(({ MessageId }) => MessageId),
   );
 
   const receipts = await db.MessageReadReceipt.findAll({
     attributes: ["MessageId", "UserId", "readAt"],
-    where: { MessageId: page.items.map(({ MessageId }) => MessageId) },
+    where: { MessageId: pageIds },
     raw: true,
   });
   const receiptsByMessageId = new Map();
@@ -320,9 +398,19 @@ async function getMessagePage(userId, conversationId, beforeMessageId = null) {
 
   return {
     ...page,
-    items: page.items.map((item) => ({
+    items: freshItems.map((item) => ({
       ...item,
-      attachments: attachmentsById.get(String(item.MessageId)) || [],
+      MessageText: item.deletedAt ? null : item.MessageText,
+      replyTo: item.replyToMessageId
+        ? repliesById.get(String(item.replyToMessageId)) || {
+            MessageId: item.replyToMessageId,
+            MessageText: null,
+            deletedAt: new Date(),
+          }
+        : null,
+      attachments: item.deletedAt
+        ? []
+        : attachmentsById.get(String(item.MessageId)) || [],
       readReceipts: receiptsByMessageId.get(String(item.MessageId)) || [],
     })),
   };

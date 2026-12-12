@@ -105,6 +105,14 @@ const addMessage = asyncHandler(async (req, res) => {
   const message = req.body?.message;
   const attachmentIds = req.body?.attachmentIds ?? [];
   const clientMessageId = req.body?.clientMessageId ?? null;
+  const replyToMessageId =
+    req.body?.replyToMessageId == null
+      ? null
+      : parsePositiveId(
+          req.body.replyToMessageId,
+          "INVALID_REPLY_TARGET",
+          "A valid reply target is required",
+        );
 
   if (
     typeof message !== "string" ||
@@ -137,7 +145,7 @@ const addMessage = asyncHandler(async (req, res) => {
     req.auth.userId,
     conversationId,
     message.trim(),
-    { attachmentIds, clientMessageId },
+    { attachmentIds, clientMessageId, replyToMessageId },
   );
   success(res, savedMessage, 201, "Message saved");
 });
