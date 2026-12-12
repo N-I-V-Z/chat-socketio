@@ -434,6 +434,7 @@ async function searchMessages(
     attributes: ["MessageId", "SenderId", "MessageText", "Timestamp"],
     where: {
       ConversationId: conversationId,
+      deletedAt: null,
       ...(beforeMessageId === null
         ? {}
         : { MessageId: { [Op.lt]: beforeMessageId } }),
@@ -451,6 +452,102 @@ async function searchMessages(
     hasMore,
     nextCursor: hasMore ? Number(items[items.length - 1].MessageId) : null,
   };
+}
+
+async function mutateMessage(userId, conversationId, messageId, text) {
+  const result = await db.sequelize.transaction(async (transaction) => {
+    const membership = await db.ConversationParticipant.findOne({
+      where: { conversationId, userId },
+      transaction,
+    });
+    if (!membership)
+      throw httpError(404, "CONVERSATION_NOT_FOUND", "Conversation not found");
+    const message = await db.Message.findOne({
+      where: { MessageId: messageId, ConversationId: conversationId },
+      transaction,
+      lock: transaction.LOCK?.UPDATE,
+    });
+    if (!message || Number(message.SenderId) !== Number(userId))
+      throw httpError(404, "MESSAGE_NOT_FOUND", "Message not found");
+    if (message.deletedAt) {
+      if (text !== null)
+        throw httpError(409, "MESSAGE_REMOVED", "Message was removed");
+      return toPlainMessage(message);
+    }
+    if (text !== null) {
+      const attachmentCount = await db.MessageAttachment.count({
+        where: { MessageId: messageId, cleanupState: "attached" },
+        transaction,
+      });
+      if (attachmentCount)
+        throw httpError(
+          409,
+          "MESSAGE_HAS_FILES",
+          "File messages cannot be edited",
+        );
+    }
+    const now = new Date();
+    await message.update(
+      text === null
+        ? {
+            MessageText: null,
+            deletedAt: now,
+            revision: Number(message.revision || 0) + 1,
+          }
+        : {
+            MessageText: text,
+            editedAt: now,
+            revision: Number(message.revision || 0) + 1,
+          },
+      { transaction },
+    );
+    if (text === null)
+      await db.MessageAttachment.update(
+        { cleanupState: "revoked" },
+        {
+          where: { MessageId: messageId, cleanupState: "attached" },
+          transaction,
+        },
+      );
+    const participants = await db.ConversationParticipant.findAll({
+      attributes: ["userId"],
+      where: { conversationId },
+      transaction,
+    });
+    const eventId = randomUUID();
+    await db.OutboxEvent.create(
+      {
+        eventId,
+        eventType: OUTBOX_EVENT_TYPES.CHAT_MESSAGE_CHANGED,
+        payload: JSON.stringify({
+          eventId,
+          conversationId: Number(conversationId),
+          messageId: Number(messageId),
+          senderId: Number(userId),
+          recipientUserIds: participants
+            .map((row) => Number(row.userId))
+            .filter((id) => id !== Number(userId)),
+        }),
+      },
+      { transaction },
+    );
+    await auditLogService.recordEvent(
+      {
+        eventType:
+          text === null
+            ? auditLogService.EVENT_TYPES.MESSAGE_UNSENT
+            : auditLogService.EVENT_TYPES.MESSAGE_EDITED,
+        actorUserId: userId,
+        targetUserId:
+          participants.find((row) => Number(row.userId) !== Number(userId))
+            ?.userId ?? userId,
+      },
+      { transaction },
+    );
+    return toPlainMessage(message);
+  });
+  await cacheService.invalidate(conversationPageKey(conversationId));
+  return result;
 }
 
 const messageService = {
@@ -493,6 +590,17 @@ const messageService = {
 
   getMessagePage,
   searchMessages,
+  editMessage: (userId, conversationId, messageId, text) => {
+    if (typeof text !== "string" || !text.trim() || text.length > 4000)
+      throw httpError(
+        400,
+        "INVALID_MESSAGE",
+        "Message must contain 1 to 4000 characters",
+      );
+    return mutateMessage(userId, conversationId, messageId, text.trim());
+  },
+  unsendMessage: (userId, conversationId, messageId) =>
+    mutateMessage(userId, conversationId, messageId, null),
 
   addMessage: async (senderId, receiverId, message) => {
     return sendMessageInTransaction({

@@ -213,3 +213,108 @@ test("create message API passes a validated reply target", async () => {
     restore();
   }
 });
+
+test("only the author can edit an active text message", async () => {
+  const row = {
+    MessageId: 20,
+    ConversationId: 55,
+    SenderId: 7,
+    MessageText: "old",
+    revision: 0,
+    deletedAt: null,
+    async update(values) {
+      Object.assign(this, values);
+      return this;
+    },
+  };
+  const restores = [
+    replace(db.sequelize, "transaction", async (callback) =>
+      callback({ LOCK: { UPDATE: "UPDATE" } }),
+    ),
+    replace(db.ConversationParticipant, "findOne", async () => ({
+      conversationId: 55,
+    })),
+    replace(db.Message, "findOne", async () => row),
+    replace(db.MessageAttachment, "count", async () => 0),
+    replace(db.ConversationParticipant, "findAll", async () => [
+      { userId: 7 },
+      { userId: 9 },
+    ]),
+    replace(db.OutboxEvent, "create", async () => undefined),
+    replace(
+      require("../services/auditLogService"),
+      "recordEvent",
+      async () => undefined,
+    ),
+    replace(
+      require("../services/cacheService"),
+      "invalidate",
+      async () => undefined,
+    ),
+  ];
+  try {
+    await assert.rejects(
+      messageService.editMessage(9, 55, 20, "new"),
+      (error) => error.statusCode === 404,
+    );
+    const result = await messageService.editMessage(7, 55, 20, "new");
+    assert.equal(result.MessageText, "new");
+    assert.equal(result.revision, 1);
+    assert.ok(result.editedAt);
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+  }
+});
+
+test("unsend leaves a tombstone and revokes attached files", async () => {
+  const row = {
+    MessageId: 20,
+    ConversationId: 55,
+    SenderId: 7,
+    MessageText: "secret",
+    revision: 0,
+    deletedAt: null,
+    async update(values) {
+      Object.assign(this, values);
+      return this;
+    },
+  };
+  let revoked;
+  const restores = [
+    replace(db.sequelize, "transaction", async (callback) =>
+      callback({ LOCK: { UPDATE: "UPDATE" } }),
+    ),
+    replace(db.ConversationParticipant, "findOne", async () => ({
+      conversationId: 55,
+    })),
+    replace(db.Message, "findOne", async () => row),
+    replace(db.MessageAttachment, "update", async (values) => {
+      revoked = values;
+      return [1];
+    }),
+    replace(db.ConversationParticipant, "findAll", async () => [
+      { userId: 7 },
+      { userId: 9 },
+    ]),
+    replace(db.OutboxEvent, "create", async () => undefined),
+    replace(
+      require("../services/auditLogService"),
+      "recordEvent",
+      async () => undefined,
+    ),
+    replace(
+      require("../services/cacheService"),
+      "invalidate",
+      async () => undefined,
+    ),
+  ];
+  try {
+    const result = await messageService.unsendMessage(7, 55, 20);
+    assert.equal(result.MessageText, null);
+    assert.ok(result.deletedAt);
+    assert.equal(result.revision, 1);
+    assert.equal(revoked.cleanupState, "revoked");
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+  }
+});
