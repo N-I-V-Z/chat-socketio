@@ -102,6 +102,7 @@ function storageConfig() {
     );
   }
   return {
+    projectRoot: `${base.replace(/\/$/, "")}/projects/${projectId}`,
     root: `${base.replace(/\/$/, "")}/projects/${projectId}/files`,
     key,
     folder,
