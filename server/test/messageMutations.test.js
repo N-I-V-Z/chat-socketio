@@ -72,7 +72,9 @@ test("reply creation stores the target ID after verifying it is active", async (
     replace(db.Message, "findOne", async () => ({
       MessageId: 10,
       ConversationId: 55,
+      MessageText: "original",
       deletedAt: null,
+      revision: 2,
     })),
     replace(db.Message, "create", async (values) => {
       created = values;
@@ -92,10 +94,18 @@ test("reply creation stores the target ID after verifying it is active", async (
     ),
   ];
   try {
-    await messageService.addMessageToConversation(7, 55, "hello", {
-      replyToMessageId: 10,
-    });
+    const saved = await messageService.addMessageToConversation(
+      7,
+      55,
+      "hello",
+      {
+        replyToMessageId: 10,
+      },
+    );
     assert.equal(created.replyToMessageId, 10);
+    assert.equal(saved.replyTo.MessageId, 10);
+    assert.equal(saved.replyTo.MessageText, "original");
+    assert.equal(saved.replyTo.revision, 2);
   } finally {
     restores.reverse().forEach((restore) => restore());
   }
@@ -198,6 +208,7 @@ test("history replaces stale cached content and resolves a removed reply target"
     assert.equal(page.items[0].MessageText, null);
     assert.deepEqual(page.items[0].attachments, []);
     assert.equal(page.items[0].replyTo.MessageText, null);
+    assert.equal(page.items[0].replyTo.revision, 1);
     assert.equal(
       page.items[0].replyTo.deletedAt.toISOString(),
       deletedAt.toISOString(),
@@ -267,6 +278,7 @@ test("only the author can edit an active text message", async () => {
       conversationId: 55,
     })),
     replace(db.Message, "findOne", async () => row),
+    replace(db.Message, "update", async () => [1]),
     replace(db.MessageAttachment, "count", async () => 0),
     replace(db.ConversationParticipant, "findAll", async () => [
       { userId: 7 },
@@ -320,6 +332,7 @@ test("unsend leaves a tombstone and revokes attached files", async () => {
       conversationId: 55,
     })),
     replace(db.Message, "findOne", async () => row),
+    replace(db.Message, "update", async () => [1]),
     replace(db.MessageAttachment, "update", async (values) => {
       revoked = values;
       return [1];
@@ -346,6 +359,42 @@ test("unsend leaves a tombstone and revokes attached files", async () => {
     assert.ok(result.deletedAt);
     assert.equal(result.revision, 1);
     assert.equal(revoked.cleanupState, "revoked");
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+  }
+});
+
+test("a competing mutation cannot overwrite an unsend with the same revision", async () => {
+  let updateWhere;
+  const restores = [
+    replace(db.sequelize, "transaction", async (callback) => callback({})),
+    replace(db.ConversationParticipant, "findOne", async () => ({
+      conversationId: 55,
+    })),
+    replace(db.Message, "findOne", async () => ({
+      MessageId: 20,
+      ConversationId: 55,
+      SenderId: 7,
+      MessageText: "old",
+      revision: 0,
+      deletedAt: null,
+    })),
+    replace(db.MessageAttachment, "count", async () => 0),
+    replace(db.Message, "update", async (_values, options) => {
+      updateWhere = options.where;
+      return [0];
+    }),
+    replace(db.OutboxEvent, "create", async () =>
+      assert.fail("conflict must not publish"),
+    ),
+  ];
+  try {
+    await assert.rejects(
+      messageService.editMessage(7, 55, 20, "restored"),
+      (error) => error.statusCode === 409 && error.code === "MESSAGE_CHANGED",
+    );
+    assert.equal(updateWhere.revision, 0);
+    assert.equal(updateWhere.deletedAt, null);
   } finally {
     restores.reverse().forEach((restore) => restore());
   }
@@ -403,6 +452,38 @@ test("ticket issuance rejects a file whose parent message was removed", async ()
     );
   } finally {
     restores.reverse().forEach((restore) => restore());
+  }
+});
+
+test("background cleanup recovers interrupted revoked file work", async () => {
+  const attachments = require("../services/messageAttachmentService");
+  const fs = require("node:fs/promises");
+  const previousKey = process.env.FILE_STORAGE_CLEANUP_API_KEY;
+  process.env.FILE_STORAGE_CLEANUP_API_KEY = "test-key";
+  const updates = [];
+  const restores = [
+    replace(fs, "readdir", async () => []),
+    replace(db.MessageAttachment, "findAll", async () => []),
+    replace(db.MessageAttachment, "update", async (values, options) => {
+      updates.push({ values, options });
+      return [0];
+    }),
+  ];
+  try {
+    await attachments.cleanupExpired();
+    assert.ok(
+      updates.some(
+        ({ values, options }) =>
+          values.cleanupState === "revoked" &&
+          options.where.cleanupState === "cleaning" &&
+          options.where.updatedAt,
+      ),
+    );
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+    if (previousKey === undefined)
+      delete process.env.FILE_STORAGE_CLEANUP_API_KEY;
+    else process.env.FILE_STORAGE_CLEANUP_API_KEY = previousKey;
   }
 });
 

@@ -778,6 +778,16 @@ async function cleanupExpired() {
       );
     }
   }
+  await db.MessageAttachment.update(
+    { cleanupState: "revoked" },
+    {
+      where: {
+        MessageId: { [Op.ne]: null },
+        cleanupState: "cleaning",
+        updatedAt: { [Op.lt]: new Date(Date.now() - 10 * 60 * 1000) },
+      },
+    },
+  );
   const revoked = await db.MessageAttachment.findAll({
     where: { cleanupState: "revoked" },
     limit: 20,

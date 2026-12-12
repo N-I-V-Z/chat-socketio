@@ -229,7 +229,13 @@ function createChatEventPipeline({
         : [];
     const replyTo = plainMessage.replyToMessageId
       ? await db.Message.findByPk(plainMessage.replyToMessageId, {
-          attributes: ["MessageId", "SenderId", "MessageText", "deletedAt"],
+          attributes: [
+            "MessageId",
+            "SenderId",
+            "MessageText",
+            "deletedAt",
+            "revision",
+          ],
         })
       : null;
     const replySummary = replyTo

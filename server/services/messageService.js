@@ -18,6 +18,37 @@ function toPlainMessage(message) {
     : message;
 }
 
+async function withReplySummary(message, conversationId) {
+  if (!message.replyToMessageId) return message;
+  const target = await db.Message.findOne({
+    attributes: [
+      "MessageId",
+      "SenderId",
+      "MessageText",
+      "deletedAt",
+      "revision",
+    ],
+    where: {
+      MessageId: message.replyToMessageId,
+      ConversationId: conversationId,
+    },
+  });
+  const replyTo = target ? toPlainMessage(target) : null;
+  return {
+    ...toPlainMessage(message),
+    replyTo: replyTo
+      ? {
+          ...replyTo,
+          MessageText: replyTo.deletedAt ? null : replyTo.MessageText,
+        }
+      : {
+          MessageId: message.replyToMessageId,
+          MessageText: null,
+          deletedAt: new Date(),
+        },
+  };
+}
+
 async function recordMessageCreated({
   conversationId,
   messageId,
@@ -90,7 +121,10 @@ async function sendMessageInTransaction({
           "MESSAGE_ID_REUSED",
           "Message ID was already used",
         );
-      return { ...toPlainMessage(existing), attachments };
+      return withReplySummary(
+        { ...toPlainMessage(existing), attachments },
+        conversationId,
+      );
     }
   }
   let result;
@@ -263,14 +297,18 @@ async function sendMessageInTransaction({
     cacheService.invalidate(conversationKey(senderId, result.receiverId)),
   ]);
 
-  if (!attachmentIds.length) return result.savedMessage;
+  if (!attachmentIds.length)
+    return withReplySummary(result.savedMessage, result.conversationId);
   const byId = await attachmentService.attachmentsForMessages([
     result.savedMessage.MessageId,
   ]);
-  return {
-    ...toPlainMessage(result.savedMessage),
-    attachments: byId.get(String(result.savedMessage.MessageId)) || [],
-  };
+  return withReplySummary(
+    {
+      ...toPlainMessage(result.savedMessage),
+      attachments: byId.get(String(result.savedMessage.MessageId)) || [],
+    },
+    result.conversationId,
+  );
 }
 
 async function getMessagePage(userId, conversationId, beforeMessageId = null) {
@@ -361,7 +399,13 @@ async function getMessagePage(userId, conversationId, beforeMessageId = null) {
   ];
   const replyRows = replyIds.length
     ? await db.Message.findAll({
-        attributes: ["MessageId", "SenderId", "MessageText", "deletedAt"],
+        attributes: [
+          "MessageId",
+          "SenderId",
+          "MessageText",
+          "deletedAt",
+          "revision",
+        ],
         where: { ConversationId: conversationId, MessageId: replyIds },
       })
     : [];
@@ -468,7 +512,6 @@ async function mutateMessage(userId, conversationId, messageId, text) {
     const message = await db.Message.findOne({
       where: { MessageId: messageId, ConversationId: conversationId },
       transaction,
-      lock: transaction.LOCK?.UPDATE,
     });
     if (!message || Number(message.SenderId) !== Number(userId))
       throw httpError(404, "MESSAGE_NOT_FOUND", "Message not found");
@@ -490,20 +533,23 @@ async function mutateMessage(userId, conversationId, messageId, text) {
         );
     }
     const now = new Date();
-    await message.update(
+    const revision = Number(message.revision || 0);
+    const values =
       text === null
-        ? {
-            MessageText: null,
-            deletedAt: now,
-            revision: Number(message.revision || 0) + 1,
-          }
-        : {
-            MessageText: text,
-            editedAt: now,
-            revision: Number(message.revision || 0) + 1,
-          },
-      { transaction },
-    );
+        ? { MessageText: null, deletedAt: now, revision: revision + 1 }
+        : { MessageText: text, editedAt: now, revision: revision + 1 };
+    const [updated] = await db.Message.update(values, {
+      where: {
+        MessageId: messageId,
+        ConversationId: conversationId,
+        SenderId: userId,
+        revision,
+        deletedAt: null,
+      },
+      transaction,
+    });
+    if (updated !== 1)
+      throw httpError(409, "MESSAGE_CHANGED", "Message changed; please retry");
     if (text === null)
       await db.MessageAttachment.update(
         { cleanupState: "revoked" },
@@ -547,7 +593,7 @@ async function mutateMessage(userId, conversationId, messageId, text) {
       },
       { transaction },
     );
-    return toPlainMessage(message);
+    return { ...toPlainMessage(message), ...values };
   });
   await cacheService.invalidate(conversationPageKey(conversationId));
   return result;
