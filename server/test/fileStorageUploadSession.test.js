@@ -196,3 +196,87 @@ test("storage session refuses to resume when acknowledged bytes differ", async (
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test("storage session checks GET after a PUT response is lost", async () => {
+  const dir = await fs.mkdtemp(
+    path.join(os.tmpdir(), "storage-lost-response-"),
+  );
+  const file = path.join(dir, "file.pdf");
+  const bytes = Buffer.from("hello");
+  await fs.writeFile(file, bytes);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const originalFetch = global.fetch;
+  let gets = 0;
+  let puts = 0;
+  global.fetch = async (url, init) => {
+    if (init.method === "GET") {
+      gets += 1;
+      return envelope({
+        id: sessionId,
+        state: "uploading",
+        offsetBytes: gets === 1 ? 0 : 5,
+        parts: gets === 1 ? [] : [{ number: 0, sha256: hash }],
+      });
+    }
+    if (init.method === "PUT") {
+      puts += 1;
+      throw new Error("lost response");
+    }
+    if (url.endsWith("/complete"))
+      return envelope({ state: "processing" }, 202);
+    throw new Error("unexpected fetch");
+  };
+  try {
+    const result = await uploadSession(
+      file,
+      "file.pdf",
+      "application/pdf",
+      5,
+      config,
+      {
+        sessionId,
+        onCreated: async () => {},
+        shouldCancel: async () => false,
+      },
+    );
+    assert.equal(result.state, "processing");
+    assert.equal(puts, 1);
+    assert.equal(gets, 2);
+  } finally {
+    global.fetch = originalFetch;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("storage session rejects a changed staged file before sending parts", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "storage-source-size-"));
+  const file = path.join(dir, "file.pdf");
+  await fs.writeFile(file, "hello");
+  const originalFetch = global.fetch;
+  let putCalled = false;
+  global.fetch = async (_url, init) => {
+    if (init.method === "GET")
+      return envelope({
+        id: sessionId,
+        state: "uploading",
+        offsetBytes: 0,
+        parts: [],
+      });
+    putCalled = true;
+    throw new Error("unexpected part");
+  };
+  try {
+    await assert.rejects(
+      uploadSession(file, "file.pdf", "application/pdf", 4, config, {
+        sessionId,
+        onCreated: async () => {},
+        shouldCancel: async () => false,
+      }),
+      { code: "STORAGE_SESSION_INCONSISTENT" },
+    );
+    assert.equal(putCalled, false);
+  } finally {
+    global.fetch = originalFetch;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

@@ -2,7 +2,6 @@ const { createHash } = require("node:crypto");
 const fs = require("node:fs/promises");
 const { setTimeout: delay } = require("node:timers/promises");
 const httpError = require("../utils/httpError");
-const logger = require("./logger");
 
 const PART_SIZE = 4194304;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -172,10 +171,15 @@ async function uploadSession(
   }
   let outcome = inspect(session, config, sizeBytes, contentType);
   if (outcome) return outcome;
+  if (await options.shouldCancel()) {
+    await request(sessionUrl(config, id), config, "DELETE");
+    throw httpError(409, "UPLOAD_CANCELED", "Upload was canceled");
+  }
   const handle = await fs.open(filePath, "r").catch(() => {
     throw inconsistent();
   });
   try {
+    if ((await handle.stat()).size !== sizeBytes) throw inconsistent();
     let offset = Number(session.offsetBytes);
     if (offset > 0) {
       const lastNumber = Math.floor((offset - 1) / PART_SIZE);
