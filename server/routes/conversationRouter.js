@@ -13,6 +13,10 @@ router.put(
 router.get("/unread-summary", conversationController.getUnreadSummary);
 router.get("/:conversationId/messages", conversationController.getMessages);
 router.get(
+  "/:conversationId/messages/search",
+  conversationController.searchMessages,
+);
+router.get(
   "/:conversationId/attachment-uploads",
   attachmentUploadController.list,
 );

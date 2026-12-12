@@ -45,6 +45,7 @@ test("API routes use resource paths and HTTP methods for reads and writes", () =
     "PUT /direct/:otherUserId",
     "GET /unread-summary",
     "GET /:conversationId/messages",
+    "GET /:conversationId/messages/search",
     "GET /:conversationId/attachment-uploads",
     "POST /:conversationId/attachment-uploads",
     "PUT /:conversationId/attachments",

@@ -1,9 +1,11 @@
-import { ArrowLeft, MessageCircle, Phone, Video } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, MessageCircle, Phone, Search, Video } from "lucide-react";
 import { cn } from "../../../shared/ui/cn";
 import Button from "../../../shared/ui/Button";
 import ChatInput from "./ChatInput";
 import MessageList from "./MessageList";
 import Avatar from "../../../shared/ui/Avatar";
+import MessageSearch from "./MessageSearch";
 
 function ChatConversation({
   currentUserId,
@@ -37,6 +39,10 @@ function ChatConversation({
   selectedUser,
   selectedUserName,
 }) {
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  useEffect(() => {
+    setIsSearchOpen(false);
+  }, [conversationId]);
   return (
     <section
       aria-label="Cuộc trò chuyện"
@@ -94,21 +100,35 @@ function ChatConversation({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span
-            role="status"
-            className="mr-1 inline-flex items-center gap-2 text-xs font-medium text-muted"
-          >
+          {hasValidConversationId && (
+            <Button
+              variant="secondary"
+              type="button"
+              aria-label={
+                isSearchOpen
+                  ? "Đóng tìm kiếm tin nhắn"
+                  : "Tìm trong cuộc trò chuyện"
+              }
+              aria-expanded={isSearchOpen}
+              onClick={() => setIsSearchOpen((open) => !open)}
+              className="min-h-10 rounded-lg px-3"
+            >
+              <Search aria-hidden="true" className="size-4" />
+              <span className="hidden sm:inline">Tìm tin nhắn</span>
+            </Button>
+          )}
+          {!isSocketConnected && (
             <span
-              aria-hidden="true"
-              className={cn(
-                "size-2 rounded-full",
-                isSocketConnected
-                  ? "animate-pulse bg-success motion-reduce:animate-none"
-                  : "bg-danger",
-              )}
-            />
-            {isSocketConnected ? "Đã kết nối" : "Đang kết nối lại"}
-          </span>
+              role="status"
+              className="mr-1 inline-flex items-center gap-2 text-xs font-medium text-muted"
+            >
+              <span
+                aria-hidden="true"
+                className="size-2 rounded-full bg-danger"
+              />
+              Đang kết nối lại
+            </span>
+          )}
           {hasValidReceiver && (
             <>
               <Button
@@ -170,8 +190,16 @@ function ChatConversation({
               </button>
             </div>
           )}
+          {isSearchOpen && (
+            <MessageSearch
+              conversationId={conversationId}
+              currentUserId={currentUserId}
+              selectedUserName={selectedUserName}
+            />
+          )}
           <MessageList
             key={conversationId}
+            isSearchOpen={isSearchOpen}
             currentUserId={currentUserId}
             isDirectConversationPending={directConversationQuery.isPending}
             isDirectConversationSuccess={directConversationQuery.isSuccess}

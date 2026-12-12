@@ -1,5 +1,5 @@
 const { randomUUID } = require("node:crypto");
-const { Op } = require("sequelize");
+const { Op, fn, col, where } = require("sequelize");
 const db = require("../models");
 const OUTBOX_EVENT_TYPES = require("../constants/outboxEventTypes");
 const auditLogService = require("./auditLogService");
@@ -328,6 +328,43 @@ async function getMessagePage(userId, conversationId, beforeMessageId = null) {
   };
 }
 
+async function searchMessages(
+  userId,
+  conversationId,
+  query,
+  beforeMessageId = null,
+) {
+  const membership = await db.ConversationParticipant.findOne({
+    attributes: ["conversationId"],
+    where: { conversationId, userId },
+  });
+  if (!membership) {
+    throw httpError(404, "CONVERSATION_NOT_FOUND", "Conversation not found");
+  }
+
+  const rows = await db.Message.findAll({
+    attributes: ["MessageId", "SenderId", "MessageText", "Timestamp"],
+    where: {
+      ConversationId: conversationId,
+      ...(beforeMessageId === null
+        ? {}
+        : { MessageId: { [Op.lt]: beforeMessageId } }),
+      [Op.and]: where(fn("CHARINDEX", query.trim(), col("MessageText")), {
+        [Op.gt]: 0,
+      }),
+    },
+    order: [["MessageId", "DESC"]],
+    limit: MESSAGE_PAGE_SIZE + 1,
+  });
+  const hasMore = rows.length > MESSAGE_PAGE_SIZE;
+  const items = rows.slice(0, MESSAGE_PAGE_SIZE).map(toPlainMessage);
+  return {
+    items,
+    hasMore,
+    nextCursor: hasMore ? Number(items[items.length - 1].MessageId) : null,
+  };
+}
+
 const messageService = {
   MESSAGE_PAGE_SIZE,
 
@@ -367,6 +404,7 @@ const messageService = {
   },
 
   getMessagePage,
+  searchMessages,
 
   addMessage: async (senderId, receiverId, message) => {
     return sendMessageInTransaction({

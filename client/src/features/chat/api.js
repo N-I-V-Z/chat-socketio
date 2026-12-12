@@ -43,6 +43,23 @@ export async function getConversationMessages(conversationId, beforeMessageId) {
   return response.data.data;
 }
 
+export async function searchConversationMessages(
+  conversationId,
+  query,
+  beforeMessageId,
+) {
+  const response = await api.get(
+    `/api/v1/conversations/${conversationId}/messages/search`,
+    {
+      params: {
+        q: query,
+        ...(beforeMessageId == null ? {} : { beforeMessageId }),
+      },
+    },
+  );
+  return response.data.data;
+}
+
 export async function uploadConversationAttachment(
   conversationId,
   file,

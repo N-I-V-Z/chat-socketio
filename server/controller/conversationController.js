@@ -61,6 +61,41 @@ const getMessages = asyncHandler(async (req, res) => {
   success(res, page);
 });
 
+const searchMessages = asyncHandler(async (req, res) => {
+  const conversationId = parsePositiveId(
+    req.params.conversationId,
+    "INVALID_CONVERSATION_ID",
+    "A valid conversation is required",
+  );
+  const query = req.query.q;
+  if (
+    typeof query !== "string" ||
+    query.trim().length < 2 ||
+    query.trim().length > 100
+  ) {
+    throw httpError(
+      400,
+      "INVALID_SEARCH_QUERY",
+      "Search must contain 2 to 100 characters",
+    );
+  }
+  const beforeMessageId =
+    req.query.beforeMessageId === undefined
+      ? null
+      : parsePositiveId(
+          req.query.beforeMessageId,
+          "INVALID_MESSAGE_CURSOR",
+          "A valid message cursor is required",
+        );
+  const page = await messageService.searchMessages(
+    req.auth.userId,
+    conversationId,
+    query.trim(),
+    beforeMessageId,
+  );
+  success(res, page);
+});
+
 const addMessage = asyncHandler(async (req, res) => {
   const conversationId = parsePositiveId(
     req.params.conversationId,
@@ -155,6 +190,7 @@ module.exports = {
   addMessage,
   getUnreadSummary,
   getMessages,
+  searchMessages,
   putDirectConversation,
   updateConversationReadReceipt,
 };
