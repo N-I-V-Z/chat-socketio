@@ -186,12 +186,35 @@ export async function sendConversationMessage(
   message,
   attachmentIds,
   clientMessageId,
+  replyToMessageId = null,
 ) {
   const response = await api.post(
     `/api/v1/conversations/${conversationId}/messages`,
-    attachmentIds?.length || clientMessageId
-      ? { message, attachmentIds, clientMessageId }
-      : { message },
+    {
+      message,
+      ...(attachmentIds?.length ? { attachmentIds } : {}),
+      ...(clientMessageId ? { clientMessageId } : {}),
+      ...(replyToMessageId ? { replyToMessageId } : {}),
+    },
+  );
+  return response.data.data;
+}
+
+export async function editConversationMessage(
+  conversationId,
+  messageId,
+  message,
+) {
+  const response = await api.patch(
+    `/api/v1/conversations/${conversationId}/messages/${messageId}`,
+    { message },
+  );
+  return response.data.data;
+}
+
+export async function unsendConversationMessage(conversationId, messageId) {
+  const response = await api.delete(
+    `/api/v1/conversations/${conversationId}/messages/${messageId}`,
   );
   return response.data.data;
 }

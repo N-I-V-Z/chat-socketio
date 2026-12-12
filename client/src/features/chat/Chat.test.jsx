@@ -50,6 +50,8 @@ jest.mock("../../shared/api/client", () => ({
     post: jest.fn(),
     get: jest.fn(),
     put: jest.fn(),
+    patch: jest.fn(),
+    delete: jest.fn(),
   },
   clearAccessToken: jest.fn(),
   getAccessToken: jest.fn(),
@@ -67,6 +69,9 @@ const mockSocket = {
 let queryClient;
 let intersectionObservers;
 let uploadSequence;
+let serverMessageText;
+let serverDeletedAt;
+let serverRevision;
 
 class MockIntersectionObserver {
   constructor(callback, options) {
@@ -117,6 +122,9 @@ function renderChat() {
 beforeEach(() => {
   intersectionObservers = [];
   uploadSequence = 0;
+  serverMessageText = "Tin nhắn của tôi";
+  serverDeletedAt = null;
+  serverRevision = 0;
   refreshAccessToken.mockReset();
   Object.defineProperty(window, "matchMedia", {
     writable: true,
@@ -181,6 +189,39 @@ beforeEach(() => {
     }
     return Promise.resolve({ data: { data: {} } });
   });
+  api.patch.mockImplementation((_path, payload) => {
+    serverMessageText = payload.message;
+    serverRevision = 1;
+    return Promise.resolve({
+      data: {
+        data: {
+          MessageId: 1,
+          ConversationId: 55,
+          SenderId: 7,
+          MessageText: payload.message,
+          revision: 1,
+          editedAt: "2026-12-12T10:00:00Z",
+        },
+      },
+    });
+  });
+  api.delete.mockImplementation(() => {
+    serverMessageText = null;
+    serverDeletedAt = "2026-12-12T10:01:00Z";
+    serverRevision = 2;
+    return Promise.resolve({
+      data: {
+        data: {
+          MessageId: 1,
+          ConversationId: 55,
+          SenderId: 7,
+          MessageText: null,
+          revision: 2,
+          deletedAt: "2026-12-12T10:01:00Z",
+        },
+      },
+    });
+  });
   api.get.mockImplementation((path) =>
     Promise.resolve({
       data: {
@@ -201,7 +242,9 @@ beforeEach(() => {
                         MessageId: 1,
                         ConversationId: 55,
                         SenderId: 7,
-                        MessageText: "Tin nhắn của tôi",
+                        MessageText: serverMessageText,
+                        deletedAt: serverDeletedAt,
+                        revision: serverRevision,
                         readReceipts: [],
                       },
                       {
@@ -244,6 +287,56 @@ test("keeps sent and received messages on their respective sides", async () => {
       params: undefined,
     });
   });
+});
+
+test("replies to a message and edits then unsends an authored message", async () => {
+  renderChat();
+  fireEvent.click(await screen.findByText("member"));
+  const mine = (await screen.findByText("Tin nhắn của tôi")).closest(
+    "[data-chat-message]",
+  );
+  const theirs = screen
+    .getByText("Tin nhắn của bạn")
+    .closest("[data-chat-message]");
+  fireEvent.click(within(theirs).getByRole("button", { name: "Trả lời" }));
+  expect(screen.getByText("Đang trả lời")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Tin nhắn mới"), {
+    target: { value: "Phản hồi" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith(
+      "/api/v1/conversations/55/messages",
+      expect.objectContaining({ replyToMessageId: 2, message: "Phản hồi" }),
+    ),
+  );
+  fireEvent.click(within(mine).getByRole("button", { name: "Sửa" }));
+  fireEvent.change(within(mine).getByLabelText("Chỉnh sửa tin nhắn"), {
+    target: { value: "Đã đổi" },
+  });
+  fireEvent.click(within(mine).getByRole("button", { name: "Lưu" }));
+  await waitFor(() =>
+    expect(api.patch).toHaveBeenCalledWith(
+      "/api/v1/conversations/55/messages/1",
+      { message: "Đã đổi" },
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      within(mine).getByRole("button", { name: "Gỡ" }),
+    ).toBeInTheDocument(),
+  );
+  await waitFor(() =>
+    expect(within(mine).getByText("Đã đổi")).toBeInTheDocument(),
+  );
+  fireEvent.click(within(mine).getByRole("button", { name: "Gỡ" }));
+  fireEvent.click(within(mine).getByRole("button", { name: "Xác nhận gỡ" }));
+  await waitFor(() =>
+    expect(within(mine).getByText("Tin nhắn đã gỡ")).toBeInTheDocument(),
+  );
+  expect(api.delete).toHaveBeenCalledWith(
+    "/api/v1/conversations/55/messages/1",
+  );
 });
 
 test("searches unloaded messages and pages older matches without marking them read", async () => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, MessageCircle, Phone, Search, Video } from "lucide-react";
 import { cn } from "../../../shared/ui/cn";
 import Button from "../../../shared/ui/Button";
@@ -6,6 +7,9 @@ import ChatInput from "./ChatInput";
 import MessageList from "./MessageList";
 import Avatar from "../../../shared/ui/Avatar";
 import MessageSearch from "./MessageSearch";
+import { editConversationMessage, unsendConversationMessage } from "../api";
+import { applyMessageChange } from "../utils/chatQueryCache";
+import { useToast } from "../../../shared/ui/ToastProvider";
 
 function ChatConversation({
   currentUserId,
@@ -40,9 +44,71 @@ function ChatConversation({
   selectedUserName,
 }) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [replyTargetId, setReplyTargetId] = useState(null);
+  const [busyMessageId, setBusyMessageId] = useState(null);
+  const queryClient = useQueryClient();
+  const toast = useToast();
   useEffect(() => {
     setIsSearchOpen(false);
+    setReplyTargetId(null);
   }, [conversationId]);
+  const replyTarget = messages.find(
+    (item) =>
+      Number(item.MessageId) === Number(replyTargetId) && !item.deletedAt,
+  );
+  const handleSend = (draft) => {
+    const accepted = onSendMessage(draft, replyTarget ? replyTargetId : null);
+    if (accepted) setReplyTargetId(null);
+    return accepted;
+  };
+  const handleEdit = async (messageId, text) => {
+    if (busyMessageId) return false;
+    setBusyMessageId(messageId);
+    try {
+      const changed = await editConversationMessage(
+        conversationId,
+        messageId,
+        text,
+      );
+      applyMessageChange(queryClient, currentUserId, {
+        ...changed,
+        messageId,
+        senderId: currentUserId,
+        receiverId: selectedUser.userId,
+        message: changed.MessageText,
+        conversationId,
+      });
+      return true;
+    } catch {
+      toast("Không thể sửa tin nhắn. Vui lòng thử lại.", "error");
+      return false;
+    } finally {
+      setBusyMessageId(null);
+    }
+  };
+  const handleUnsend = async (messageId) => {
+    if (busyMessageId) return;
+    setBusyMessageId(messageId);
+    try {
+      const changed = await unsendConversationMessage(
+        conversationId,
+        messageId,
+      );
+      applyMessageChange(queryClient, currentUserId, {
+        ...changed,
+        messageId,
+        senderId: currentUserId,
+        receiverId: selectedUser.userId,
+        message: null,
+        conversationId,
+      });
+      if (Number(replyTargetId) === Number(messageId)) setReplyTargetId(null);
+    } catch {
+      toast("Không thể gỡ tin nhắn. Vui lòng thử lại.", "error");
+    } finally {
+      setBusyMessageId(null);
+    }
+  };
   return (
     <section
       aria-label="Cuộc trò chuyện"
@@ -213,6 +279,10 @@ function ChatConversation({
             onScroll={onMessageListScroll}
             selectedUserName={selectedUserName}
             latestSeenMessageId={latestSeenMessageId}
+            onReply={setReplyTargetId}
+            onEdit={handleEdit}
+            onUnsend={handleUnsend}
+            busyMessageId={busyMessageId}
           />
           <ChatInput
             key={draftKey}
@@ -221,7 +291,9 @@ function ChatConversation({
             draftsRef={draftsRef}
             draftRestore={draftRestore}
             isSending={isSendingMessage}
-            onSendMessage={onSendMessage}
+            onSendMessage={handleSend}
+            replyTarget={replyTarget}
+            onCancelReply={() => setReplyTargetId(null)}
             attachments={attachments}
             onChooseFiles={onChooseFiles}
             onRemoveFile={onRemoveFile}

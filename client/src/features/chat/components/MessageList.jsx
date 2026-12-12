@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useMemo, useRef } from "react";
+import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { formatMessageTime, toValidDate } from "../utils/messageDateFormat";
 import AttachmentCard from "./AttachmentCard";
@@ -11,8 +11,16 @@ function MessageItem({
   sameAsNext,
   sameAsPrevious,
   shouldReduceMotion,
+  onReply,
+  onEdit,
+  onUnsend,
+  busyMessageId,
 }) {
   const isSent = Number(msg.senderId) === currentUserId;
+  const [isEditing, setIsEditing] = useState(false);
+  const [editText, setEditText] = useState(msg.message || "");
+  const [isConfirmingUnsend, setIsConfirmingUnsend] = useState(false);
+  const isBusy = Number(busyMessageId) === Number(msg.MessageId);
   const date = toValidDate(msg.Timestamp);
   const time = formatMessageTime(msg.Timestamp);
 
@@ -35,7 +43,60 @@ function MessageItem({
       className={`flex ${isSent ? "justify-end" : "justify-start"} ${sameAsPrevious ? "-mt-2" : ""}`}
     >
       <div className="flex max-w-[85%] flex-col sm:max-w-[68%]">
-        {msg.message && (
+        {msg.replyToMessageId && (
+          <div className="mb-1 rounded-xl border-l-2 border-cyan-300/60 bg-white/[0.05] px-3 py-1.5 text-xs text-muted">
+            <span className="font-semibold text-cyan-100">
+              Trả lời tin nhắn
+            </span>
+            <p className="max-w-64 truncate">
+              {msg.replyTo?.deletedAt
+                ? "Tin nhắn đã gỡ"
+                : msg.replyTo?.MessageText || "Tệp đính kèm"}
+            </p>
+          </div>
+        )}
+        {isEditing ? (
+          <form
+            className="rounded-xl border border-cyan-300/30 bg-surface p-2"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (
+                editText.trim() &&
+                (await onEdit(msg.MessageId, editText.trim()))
+              )
+                setIsEditing(false);
+            }}
+          >
+            <textarea
+              aria-label="Chỉnh sửa tin nhắn"
+              value={editText}
+              maxLength={4000}
+              onChange={(event) => setEditText(event.target.value)}
+              className="min-h-20 w-full resize-y rounded-lg bg-black/20 p-2 text-sm text-ink"
+            />
+            <div className="mt-1 flex justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setIsEditing(false)}
+                className="rounded-lg px-2 py-1 text-muted"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={isBusy || !editText.trim()}
+                className="rounded-lg bg-cyan-500 px-2 py-1 font-semibold text-white"
+              >
+                Lưu
+              </button>
+            </div>
+          </form>
+        ) : msg.deletedAt ? (
+          <p className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-sm italic text-muted">
+            Tin nhắn đã gỡ
+          </p>
+        ) : null}
+        {!isEditing && !msg.deletedAt && msg.message && (
           <p
             className={[
               "whitespace-pre-wrap break-words rounded-[1.25rem] border px-4 py-2.5 text-sm leading-6 shadow-[0_12px_30px_-24px_rgba(0,0,0,0.9)]",
@@ -47,7 +108,7 @@ function MessageItem({
             {msg.message}
           </p>
         )}
-        {msg.attachments?.length > 0 && (
+        {!msg.deletedAt && msg.attachments?.length > 0 && (
           <div className="mt-1 space-y-2">
             {msg.attachments.map((attachment) => (
               <AttachmentCard
@@ -57,11 +118,71 @@ function MessageItem({
             ))}
           </div>
         )}
+        {!msg.deletedAt && !isEditing && (
+          <div
+            className={`mt-1 flex gap-2 text-[11px] text-muted ${isSent ? "justify-end" : "justify-start"}`}
+          >
+            <button
+              type="button"
+              onClick={() => onReply(msg.MessageId)}
+              className="rounded px-1 hover:text-cyan-100"
+            >
+              Trả lời
+            </button>
+            {isSent && (
+              <>
+                {!msg.attachments?.length && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditText(msg.message || "");
+                      setIsEditing(true);
+                    }}
+                    className="rounded px-1 hover:text-cyan-100"
+                  >
+                    Sửa
+                  </button>
+                )}
+                {isConfirmingUnsend ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        onUnsend(msg.MessageId);
+                        setIsConfirmingUnsend(false);
+                      }}
+                      className="rounded px-1 text-danger"
+                    >
+                      Xác nhận gỡ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsConfirmingUnsend(false)}
+                      className="rounded px-1"
+                    >
+                      Hủy
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsConfirmingUnsend(true)}
+                    className="rounded px-1 hover:text-danger"
+                  >
+                    Gỡ
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
         {(time || isLatestSeen) && (
           <div
             className={`mt-1 flex items-center gap-2 font-mono text-[10px] tabular-nums text-muted ${isSent ? "justify-end" : "justify-start"}`}
           >
             {time && date && <time dateTime={date.toISOString()}>{time}</time>}
+            {msg.editedAt && !msg.deletedAt && <span>Đã sửa</span>}
             {isLatestSeen && <span>Đã xem</span>}
           </div>
         )}
@@ -79,9 +200,13 @@ const MemoizedMessageItem = memo(
     previous.sameAsNext === next.sameAsNext &&
     previous.sameAsPrevious === next.sameAsPrevious &&
     previous.shouldReduceMotion === next.shouldReduceMotion &&
+    previous.busyMessageId === next.busyMessageId &&
     previous.msg.MessageId === next.msg.MessageId &&
     previous.msg.senderId === next.msg.senderId &&
     previous.msg.message === next.msg.message &&
+    previous.msg.replyTo === next.msg.replyTo &&
+    previous.msg.deletedAt === next.msg.deletedAt &&
+    previous.msg.editedAt === next.msg.editedAt &&
     previous.msg.attachments === next.msg.attachments &&
     previous.msg.Timestamp === next.msg.Timestamp,
 );
@@ -101,6 +226,10 @@ function MessageList({
   onScroll,
   selectedUserName,
   latestSeenMessageId,
+  onReply,
+  onEdit,
+  onUnsend,
+  busyMessageId,
 }) {
   const shouldReduceMotion = useReducedMotion();
   const hasLoadedMessagesRef = useRef(false);
@@ -219,6 +348,10 @@ function MessageList({
                 sameAsNext={sameAsNext}
                 sameAsPrevious={sameAsPrevious}
                 shouldReduceMotion={shouldReduceMotion}
+                onReply={onReply}
+                onEdit={onEdit}
+                onUnsend={onUnsend}
+                busyMessageId={busyMessageId}
               />
             );
           })}

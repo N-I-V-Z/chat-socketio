@@ -14,6 +14,8 @@ function ChatInput({
   onChooseFiles,
   onRemoveFile,
   onRetryFile,
+  replyTarget,
+  onCancelReply,
 }) {
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -69,6 +71,24 @@ function ChatInput({
       className="border-t border-white/[0.08] bg-surface/65 p-3 backdrop-blur-none sm:px-6 sm:py-4 sm:backdrop-blur-sm xl:px-8"
       onSubmit={handleSubmit}
     >
+      {replyTarget && (
+        <div className="mb-2 flex items-center gap-3 rounded-xl border-l-2 border-cyan-300/60 bg-white/[0.05] px-3 py-2 text-xs">
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-cyan-100">Đang trả lời</p>
+            <p className="truncate text-muted">
+              {replyTarget.message || "Tệp đính kèm"}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Hủy trả lời"
+            onClick={onCancelReply}
+            className="rounded-lg p-1 text-muted hover:text-ink"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+      )}
       <div className="flex items-end gap-2">
         <label
           htmlFor="chat-message"

@@ -264,6 +264,11 @@ const Chat = () => {
           senderId: Number(item.SenderId),
           message: item.MessageText,
           attachments: item.attachments || [],
+          replyToMessageId: item.replyToMessageId ?? null,
+          replyTo: item.replyTo ?? null,
+          editedAt: item.editedAt ?? null,
+          deletedAt: item.deletedAt ?? null,
+          revision: item.revision ?? 0,
           Timestamp: item.Timestamp ?? null,
           readReceipts: item.readReceipts || [],
         })),
@@ -412,8 +417,15 @@ const Chat = () => {
       message: text,
       attachmentIds,
       clientMessageId,
+      replyToMessageId,
     }) =>
-      sendConversationMessage(targetId, text, attachmentIds, clientMessageId),
+      sendConversationMessage(
+        targetId,
+        text,
+        attachmentIds,
+        clientMessageId,
+        replyToMessageId,
+      ),
     onSuccess: (savedMessage, variables) => {
       if (variables.attachmentIds?.length) {
         setAttachmentsByPeer((current) => ({
@@ -825,7 +837,7 @@ const Chat = () => {
   }, [closePeerConnection, isCallModalVisible, socket, stopLocalMedia, toast]);
 
   const sendMessage = useCallback(
-    (draft) => {
+    (draft, replyToMessageId = null) => {
       const text = draft.trim();
       const attachments = attachmentsByPeer[draftKey] || [];
       if (
@@ -858,6 +870,7 @@ const Chat = () => {
         message: text,
         attachmentIds,
         clientMessageId,
+        replyToMessageId,
       });
       return true;
     },
