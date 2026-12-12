@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, MessageCircle, Phone, Search, Video } from "lucide-react";
 import { cn } from "../../../shared/ui/cn";
@@ -36,6 +36,7 @@ function ChatConversation({
   onMessageListScroll,
   onRequestCall,
   onSendMessage,
+  lastSuccessfulSend,
   attachments,
   onChooseFiles,
   onRemoveFile,
@@ -46,20 +47,30 @@ function ChatConversation({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [replyTargetId, setReplyTargetId] = useState(null);
   const [busyMessageId, setBusyMessageId] = useState(null);
+  const activeConversationIdRef = useRef(conversationId);
+  activeConversationIdRef.current = conversationId;
   const queryClient = useQueryClient();
   const toast = useToast();
   useEffect(() => {
     setIsSearchOpen(false);
     setReplyTargetId(null);
+    setBusyMessageId(null);
   }, [conversationId]);
+  useEffect(() => {
+    if (Number(lastSuccessfulSend?.conversationId) !== Number(conversationId))
+      return;
+    setReplyTargetId((current) =>
+      Number(current) === Number(lastSuccessfulSend.replyToMessageId)
+        ? null
+        : current,
+    );
+  }, [conversationId, lastSuccessfulSend]);
   const replyTarget = messages.find(
     (item) =>
       Number(item.MessageId) === Number(replyTargetId) && !item.deletedAt,
   );
   const handleSend = (draft) => {
-    const accepted = onSendMessage(draft, replyTarget ? replyTargetId : null);
-    if (accepted) setReplyTargetId(null);
-    return accepted;
+    return onSendMessage(draft, replyTarget ? replyTargetId : null);
   };
   const handleEdit = async (messageId, text) => {
     if (busyMessageId) return false;
@@ -83,7 +94,8 @@ function ChatConversation({
       toast("Không thể sửa tin nhắn. Vui lòng thử lại.", "error");
       return false;
     } finally {
-      setBusyMessageId(null);
+      if (Number(activeConversationIdRef.current) === Number(conversationId))
+        setBusyMessageId(null);
     }
   };
   const handleUnsend = async (messageId) => {
@@ -106,7 +118,8 @@ function ChatConversation({
     } catch {
       toast("Không thể gỡ tin nhắn. Vui lòng thử lại.", "error");
     } finally {
-      setBusyMessageId(null);
+      if (Number(activeConversationIdRef.current) === Number(conversationId))
+        setBusyMessageId(null);
     }
   };
   return (

@@ -67,6 +67,7 @@ const Chat = () => {
   const uploadQueueRef = useRef({ active: 0, pending: [] });
   const draftRestoreIdRef = useRef(0);
   const [draftRestore, setDraftRestore] = useState(null);
+  const [lastSuccessfulSend, setLastSuccessfulSend] = useState(null);
   const [isCallModalVisible, setIsCallModalVisible] = useState(false);
   const [calling, setCalling] = useState(false);
   const [callHasVideo, setCallHasVideo] = useState(false);
@@ -439,6 +440,10 @@ const Chat = () => {
         variables.conversationId,
         savedMessage,
       );
+      setLastSuccessfulSend({
+        conversationId: variables.conversationId,
+        replyToMessageId: variables.replyToMessageId,
+      });
     },
     onError: (_error, variables) => {
       const key = String(variables.receiverId);
@@ -1014,6 +1019,7 @@ const Chat = () => {
           onMessageListScroll={handleMessageListScroll}
           onRequestCall={requestCall}
           onSendMessage={sendMessage}
+          lastSuccessfulSend={lastSuccessfulSend}
           attachments={attachmentsByPeer[draftKey] || []}
           onChooseFiles={chooseFiles}
           onRemoveFile={removeFile}

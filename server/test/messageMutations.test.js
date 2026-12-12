@@ -400,6 +400,39 @@ test("a competing mutation cannot overwrite an unsend with the same revision", a
   }
 });
 
+test("repeating an unsend returns a redacted tombstone without another event", async () => {
+  const restores = [
+    replace(db.sequelize, "transaction", async (callback) => callback({})),
+    replace(db.ConversationParticipant, "findOne", async () => ({
+      conversationId: 55,
+    })),
+    replace(db.Message, "findOne", async () => ({
+      MessageId: 20,
+      ConversationId: 55,
+      SenderId: 7,
+      MessageText: "legacy",
+      deletedAt: new Date(),
+      revision: 1,
+    })),
+    replace(db.Message, "update", async () => assert.fail("already removed")),
+    replace(db.OutboxEvent, "create", async () =>
+      assert.fail("duplicate event"),
+    ),
+    replace(
+      require("../services/cacheService"),
+      "invalidate",
+      async () => undefined,
+    ),
+  ];
+  try {
+    const result = await messageService.unsendMessage(7, 55, 20);
+    assert.equal(result.MessageText, null);
+    assert.equal(result.revision, 1);
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+  }
+});
+
 test("previously issued file tickets cannot resolve after unsend", async () => {
   const attachments = require("../services/messageAttachmentService");
   const jwt = require("jsonwebtoken");

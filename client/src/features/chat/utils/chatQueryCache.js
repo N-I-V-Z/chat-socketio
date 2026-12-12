@@ -142,6 +142,7 @@ function applyMessageChange(queryClient, currentUserId, event) {
   const queryKey = queryKeys.conversation(conversationId);
   const current = queryClient.getQueryData(queryKey);
   if (!current?.pages) {
+    queryClient.invalidateQueries({ queryKey });
     invalidateMessageSearch(queryClient, conversationId, messageId);
     return false;
   }

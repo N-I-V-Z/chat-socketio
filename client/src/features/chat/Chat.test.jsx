@@ -162,6 +162,16 @@ beforeEach(() => {
             ConversationId: 55,
             SenderId: 7,
             MessageText: payload.message,
+            replyToMessageId: payload.replyToMessageId ?? null,
+            replyTo:
+              payload.replyToMessageId === 2
+                ? {
+                    MessageId: 2,
+                    SenderId: 9,
+                    MessageText: "Tin nhắn của bạn",
+                    deletedAt: null,
+                  }
+                : null,
           },
         },
       });
@@ -310,6 +320,12 @@ test("replies to a message and edits then unsends an authored message", async ()
       expect.objectContaining({ replyToMessageId: 2, message: "Phản hồi" }),
     ),
   );
+  const sentReply = await screen.findByText("Phản hồi");
+  expect(
+    within(sentReply.closest("[data-chat-message]")).getByText(
+      "Tin nhắn của bạn",
+    ),
+  ).toBeInTheDocument();
   fireEvent.click(within(mine).getByRole("button", { name: "Sửa" }));
   fireEvent.change(within(mine).getByLabelText("Chỉnh sửa tin nhắn"), {
     target: { value: "Đã đổi" },
@@ -336,6 +352,31 @@ test("replies to a message and edits then unsends an authored message", async ()
   );
   expect(api.delete).toHaveBeenCalledWith(
     "/api/v1/conversations/55/messages/1",
+  );
+});
+
+test("failed reply keeps its target when the draft is retried", async () => {
+  renderChat();
+  fireEvent.click(await screen.findByText("member"));
+  const theirs = (await screen.findByText("Tin nhắn của bạn")).closest(
+    "[data-chat-message]",
+  );
+  fireEvent.click(within(theirs).getByRole("button", { name: "Trả lời" }));
+  api.post.mockRejectedValueOnce(new Error("network unavailable"));
+  fireEvent.change(screen.getByLabelText("Tin nhắn mới"), {
+    target: { value: "Thử lại" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));
+  await waitFor(() =>
+    expect(screen.getByLabelText("Tin nhắn mới")).toHaveValue("Thử lại"),
+  );
+  expect(screen.getByText("Đang trả lời")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));
+  await waitFor(() =>
+    expect(api.post).toHaveBeenLastCalledWith(
+      "/api/v1/conversations/55/messages",
+      expect.objectContaining({ message: "Thử lại", replyToMessageId: 2 }),
+    ),
   );
 });
 

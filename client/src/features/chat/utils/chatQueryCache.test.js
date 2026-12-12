@@ -114,11 +114,49 @@ test("message changes replace text, revoke files and ignore older revisions", ()
   ).toBe(false);
 });
 
+test("an older edit cannot restore a removed reply preview", () => {
+  const key = queryKeys.conversation(44);
+  const client = createQueryClient(key, {
+    pages: [
+      {
+        items: [
+          {
+            MessageId: 3,
+            SenderId: 4,
+            replyToMessageId: 2,
+            replyTo: {
+              MessageId: 2,
+              MessageText: null,
+              deletedAt: "now",
+              revision: 2,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  applyMessageChange(client, 4, {
+    conversationId: 44,
+    messageId: 2,
+    senderId: 9,
+    receiverId: 4,
+    revision: 1,
+    message: "old",
+    deletedAt: null,
+  });
+  expect(client.getQueryData(key).pages[0].items[0].replyTo).toMatchObject({
+    MessageText: null,
+    revision: 2,
+  });
+});
+
 test("unsend immediately removes stale search results even without cached history", () => {
   const key = ["message-search", 44, "secret"];
   const client = createQueryClient(key, {
     pages: [{ items: [{ MessageId: 2, MessageText: "secret" }] }],
   });
+  const invalidated = [];
+  client.invalidateQueries = ({ queryKey }) => invalidated.push(queryKey);
   client.getQueriesData = ({ queryKey }) =>
     [...client.cache]
       .filter(([encoded]) => {
@@ -136,6 +174,7 @@ test("unsend immediately removes stale search results even without cached histor
   });
   expect(client.getQueryData(key).pages[0].items).toEqual([]);
   expect(client.getQueryData(queryKeys.conversation(44))).toBeUndefined();
+  expect(invalidated).toContainEqual(queryKeys.conversation(44));
 });
 
 test("conversation read events update only messages up to the read cursor", () => {

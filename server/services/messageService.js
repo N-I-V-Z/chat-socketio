@@ -518,7 +518,7 @@ async function mutateMessage(userId, conversationId, messageId, text) {
     if (message.deletedAt) {
       if (text !== null)
         throw httpError(409, "MESSAGE_REMOVED", "Message was removed");
-      return toPlainMessage(message);
+      return { ...toPlainMessage(message), MessageText: null };
     }
     if (text !== null) {
       const attachmentCount = await db.MessageAttachment.count({
