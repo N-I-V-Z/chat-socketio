@@ -5,6 +5,48 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 
+test("storage session persistence adds nullable recovery fields", async () => {
+  const db = require("../models");
+  const fields = db.AttachmentUpload.rawAttributes;
+  assert.equal(fields.storageSessionId.type.key, "UUID");
+  assert.equal(fields.storageSource.type.key, "STRING");
+  assert.equal(fields.storageSizeBytes.type.key, "BIGINT");
+  assert.equal(fields.storageRetryAt.type.key, "DATE");
+  for (const name of [
+    "storageSessionId",
+    "storageSource",
+    "storageSizeBytes",
+    "storageRetryAt",
+  ])
+    assert.equal(fields[name].allowNull, true);
+});
+
+test("storage session persistence migration adds and removes only recovery columns", async () => {
+  const migration = require("../migrations/20261212000001-add-storage-upload-session");
+  const added = [];
+  const removed = [];
+  const queryInterface = {
+    addColumn: async (table, name, definition) =>
+      added.push([table, name, definition.allowNull]),
+    removeColumn: async (table, name) => removed.push([table, name]),
+  };
+  await migration.up(queryInterface);
+  assert.deepEqual(
+    added.map((item) => item[1]),
+    ["storageSessionId", "storageSource", "storageSizeBytes", "storageRetryAt"],
+  );
+  assert.ok(
+    added.every(
+      ([table, , nullable]) => table === "AttachmentUploads" && nullable,
+    ),
+  );
+  await migration.down(queryInterface);
+  assert.deepEqual(
+    removed.map((item) => item[1]),
+    added.map((item) => item[1]).reverse(),
+  );
+});
+
 test("MP4 sessions reserve space for both original and faststart copies", () => {
   const { reservedBytesFor } = require("../services/attachmentUploadService");
   assert.equal(
@@ -137,6 +179,194 @@ test("worker creates one ready attachment after storage acknowledges the file", 
     if (originalRoot === undefined) delete process.env.CHAT_UPLOAD_TMP_DIR;
     else process.env.CHAT_UPLOAD_TMP_DIR = originalRoot;
     await fs.rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("upstream session worker keeps a processing file and resumes it to READY", async () => {
+  const service = require("../services/attachmentUploadService");
+  const attachments = require("../services/messageAttachmentService");
+  const sessions = require("../services/fileStorageUploadSession");
+  const db = require("../models");
+  const folder = await fs.mkdtemp(
+    path.join(os.tmpdir(), "chat-upstream-session-"),
+  );
+  const uploadId = "55555555-5555-4555-8555-555555555555";
+  const upstreamId = "66666666-6666-4666-8666-666666666666";
+  const sizeBytes = 31 * 1024 * 1024;
+  const row = {
+    uploadId,
+    conversationId: 2,
+    uploaderId: 1,
+    originalName: "large.pdf",
+    contentType: "application/pdf",
+    sizeBytes,
+    status: "queued",
+    cancelRequested: false,
+    async save() {
+      return this;
+    },
+    async reload() {
+      return this;
+    },
+  };
+  const originalRoot = process.env.CHAT_UPLOAD_TMP_DIR;
+  const originalUpload = sessions.uploadSession;
+  const originalConfig = attachments.storageConfig;
+  const originalTransaction = db.sequelize.transaction;
+  const originalCreate = db.MessageAttachment.create;
+  const created = [];
+  const calls = [];
+  process.env.CHAT_UPLOAD_TMP_DIR = folder;
+  attachments.storageConfig = () => ({});
+  db.sequelize.transaction = async (callback) => callback({});
+  db.MessageAttachment.create = async (data) => {
+    created.push(data);
+    return data;
+  };
+  sessions.uploadSession = async (
+    _path,
+    _name,
+    _type,
+    _size,
+    _config,
+    options,
+  ) => {
+    calls.push(options.sessionId || "create");
+    if (!options.sessionId) {
+      await options.onCreated(upstreamId);
+      assert.equal(row.storageSessionId, upstreamId);
+      return { state: "processing", retryAfterMs: 2000 };
+    }
+    return {
+      state: "ready",
+      file: { id: "77777777-7777-4777-8777-777777777777" },
+    };
+  };
+  try {
+    const handle = await fs.open(
+      path.join(folder, `chat-session-${uploadId}`),
+      "w",
+    );
+    await handle.truncate(sizeBytes);
+    await handle.close();
+    await service.processJob(row);
+    assert.equal(row.status, "uploading");
+    assert.equal(row.storageSource, "original");
+    assert.equal(Number(row.storageSizeBytes), sizeBytes);
+    assert.ok(row.storageRetryAt instanceof Date);
+    await fs.stat(path.join(folder, `chat-session-${uploadId}`));
+    await service.processJob(row);
+    assert.equal(row.status, "ready");
+    assert.equal(created.length, 1);
+    assert.deepEqual(calls, ["create", upstreamId]);
+  } finally {
+    sessions.uploadSession = originalUpload;
+    attachments.storageConfig = originalConfig;
+    db.sequelize.transaction = originalTransaction;
+    db.MessageAttachment.create = originalCreate;
+    if (originalRoot === undefined) delete process.env.CHAT_UPLOAD_TMP_DIR;
+    else process.env.CHAT_UPLOAD_TMP_DIR = originalRoot;
+    await fs.rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("upstream session worker defers a temporary storage outage without discarding staged bytes", async () => {
+  const service = require("../services/attachmentUploadService");
+  const attachments = require("../services/messageAttachmentService");
+  const sessions = require("../services/fileStorageUploadSession");
+  const folder = await fs.mkdtemp(
+    path.join(os.tmpdir(), "chat-session-outage-"),
+  );
+  const uploadId = "88888888-8888-4888-8888-888888888888";
+  const file = path.join(folder, `chat-session-${uploadId}`);
+  const row = {
+    uploadId,
+    originalName: "large.pdf",
+    contentType: "application/pdf",
+    sizeBytes: 31 * 1024 * 1024,
+    storageSizeBytes: 31 * 1024 * 1024,
+    storageSource: "original",
+    storageSessionId: "99999999-9999-4999-8999-999999999999",
+    status: "uploading",
+    async save() {
+      return this;
+    },
+    async reload() {
+      return this;
+    },
+  };
+  const originalRoot = process.env.CHAT_UPLOAD_TMP_DIR;
+  const originalConfig = attachments.storageConfig;
+  const originalUpload = sessions.uploadSession;
+  process.env.CHAT_UPLOAD_TMP_DIR = folder;
+  attachments.storageConfig = () => ({});
+  try {
+    await fs.writeFile(file, "staged");
+    sessions.uploadSession = async () => {
+      throw Object.assign(new Error("temporary"), {
+        code: "STORAGE_SESSION_RETRYABLE",
+      });
+    };
+    await service.processJob(row);
+    assert.equal(row.status, "uploading");
+    assert.equal(row.errorCode, "STORAGE_SESSION_RETRYABLE");
+    assert.ok(row.storageRetryAt instanceof Date);
+    await fs.stat(file);
+  } finally {
+    sessions.uploadSession = originalUpload;
+    attachments.storageConfig = originalConfig;
+    if (originalRoot === undefined) delete process.env.CHAT_UPLOAD_TMP_DIR;
+    else process.env.CHAT_UPLOAD_TMP_DIR = originalRoot;
+    await fs.rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("cancel after storage READY stays uncertain when cleanup credentials are missing", async () => {
+  const service = require("../services/attachmentUploadService");
+  const attachments = require("../services/messageAttachmentService");
+  const sessions = require("../services/fileStorageUploadSession");
+  const db = require("../models");
+  const row = {
+    uploadId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    conversationId: 1,
+    uploaderId: 1,
+    originalName: "large.pdf",
+    contentType: "application/pdf",
+    sizeBytes: 31 * 1024 * 1024,
+    storageSizeBytes: 31 * 1024 * 1024,
+    storageSource: "original",
+    storageSessionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    status: "uploading",
+    cancelRequested: true,
+    async save() {
+      return this;
+    },
+    async reload() {
+      return this;
+    },
+  };
+  const originalUpload = sessions.uploadSession;
+  const originalConfig = attachments.storageConfig;
+  const originalTransaction = db.sequelize.transaction;
+  const originalKey = process.env.FILE_STORAGE_CLEANUP_API_KEY;
+  delete process.env.FILE_STORAGE_CLEANUP_API_KEY;
+  sessions.uploadSession = async () => ({
+    state: "ready",
+    file: { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" },
+  });
+  attachments.storageConfig = () => ({});
+  db.sequelize.transaction = async (callback) => callback({});
+  try {
+    await service.processJob(row);
+    assert.equal(row.status, "uncertain");
+    assert.equal(row.errorCode, "UPLOAD_CANCELED");
+  } finally {
+    sessions.uploadSession = originalUpload;
+    attachments.storageConfig = originalConfig;
+    db.sequelize.transaction = originalTransaction;
+    if (originalKey === undefined)
+      delete process.env.FILE_STORAGE_CLEANUP_API_KEY;
+    else process.env.FILE_STORAGE_CLEANUP_API_KEY = originalKey;
   }
 });
 

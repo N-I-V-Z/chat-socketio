@@ -16,6 +16,10 @@ module.exports = (sequelize, DataTypes) =>
         defaultValue: "receiving",
       },
       attachmentId: { type: DataTypes.UUID, allowNull: true },
+      storageSessionId: { type: DataTypes.UUID, allowNull: true },
+      storageSource: { type: DataTypes.STRING(10), allowNull: true },
+      storageSizeBytes: { type: DataTypes.BIGINT, allowNull: true },
+      storageRetryAt: { type: DataTypes.DATE, allowNull: true },
       errorCode: { type: DataTypes.STRING(80), allowNull: true },
       cancelRequested: {
         type: DataTypes.BOOLEAN,

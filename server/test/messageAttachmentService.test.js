@@ -17,6 +17,76 @@ function replace(target, key, value) {
   };
 }
 
+test("one-shot gateway limit rejects a file over 30 MiB before storage fetch", async () => {
+  let called = false;
+  const restore = replace(global, "fetch", async () => {
+    called = true;
+    throw new Error("must not fetch");
+  });
+  try {
+    await assert.rejects(
+      service.uploadToStorage(
+        "missing.pdf",
+        "large.pdf",
+        "application/pdf",
+        30 * 1024 * 1024 + 1,
+        {
+          root: "https://storage.example/api/v1/projects/project/files",
+          key: "test-key",
+          folder: "prod",
+          projectId: "11111111-1111-4111-8111-111111111111",
+        },
+      ),
+      { statusCode: 413, code: "FILE_TOO_LARGE" },
+    );
+    assert.equal(called, false);
+  } finally {
+    restore();
+  }
+});
+
+test("one-shot gateway limit rejects a legacy request over 30 MiB from Content-Length", async () => {
+  const keys = [
+    "FILE_STORAGE_API_BASE_URL",
+    "FILE_STORAGE_PROJECT_ID",
+    "FILE_STORAGE_API_KEY",
+    "FILE_STORAGE_FOLDER_NAME",
+  ];
+  const previous = Object.fromEntries(
+    keys.map((key) => [key, process.env[key]]),
+  );
+  process.env.FILE_STORAGE_API_BASE_URL = "https://storage.example/api/v1";
+  process.env.FILE_STORAGE_PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+  process.env.FILE_STORAGE_API_KEY = "test-key";
+  process.env.FILE_STORAGE_FOLDER_NAME = "prod";
+  const restores = [
+    replace(db.ConversationParticipant, "findOne", async () => ({ userId: 1 })),
+    replace(db.MessageAttachment, "count", async () => 0),
+    replace(global, "fetch", async () =>
+      assert.fail("oversized legacy upload reached storage"),
+    ),
+  ];
+  const req = Readable.from([]);
+  req.get = (name) =>
+    ({
+      "content-type": "application/pdf",
+      "content-length": String(30 * 1024 * 1024 + 1),
+      "x-file-name": "large.pdf",
+    })[name.toLowerCase()];
+  try {
+    await assert.rejects(service.upload(1, 1, req), {
+      statusCode: 413,
+      code: "FILE_TOO_LARGE",
+    });
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
+});
+
 test("storage upload logs a safe transport diagnostic for an ambiguous failure", async () => {
   const root = await fs.mkdtemp(
     path.join(os.tmpdir(), "storage-diagnostic-test-"),

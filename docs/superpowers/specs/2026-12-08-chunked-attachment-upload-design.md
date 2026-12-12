@@ -1,5 +1,7 @@
 # Thiết kế upload file theo chunk và xử lý bất đồng bộ
 
+> Cập nhật 2026-12-12: Phần chat server → File Storage Platform one-shot trong thiết kế này đã được thay bằng `docs/superpowers/specs/2026-12-12-resumable-storage-upload-design.md`. Luồng browser → chat server vẫn giữ nguyên.
+
 ## Bối cảnh và mục tiêu
 
 Production ngắt `PUT /api/v1/conversations/:id/attachments` khi một file 50 MB mới gửi được khoảng 89% sau gần hai phút. Node ghi `ECONNRESET` trong lúc đọc body, trước FFmpeg và trước File Storage Platform. Đổi riêng bước xử lý sau upload thành bất đồng bộ không cứu được request bị ngắt khi đang gửi body.
