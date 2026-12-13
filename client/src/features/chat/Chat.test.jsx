@@ -308,7 +308,49 @@ test("replies to a message and edits then unsends an authored message", async ()
   const theirs = screen
     .getByText("Tin nhắn của bạn")
     .closest("[data-chat-message]");
-  fireEvent.click(within(theirs).getByRole("button", { name: "Trả lời" }));
+  const sentOptions = within(mine).getByRole("button", {
+    name: "Tùy chọn tin nhắn 1",
+  });
+  const receivedOptions = within(theirs).getByRole("button", {
+    name: "Tùy chọn tin nhắn 2",
+  });
+  expect(
+    within(mine).queryByRole("menuitem", { name: "Sửa" }),
+  ).not.toBeInTheDocument();
+  expect(sentOptions).toHaveClass("opacity-0", "group-hover:opacity-100");
+  expect(sentOptions.parentElement.parentElement).toHaveClass(
+    "flex-row-reverse",
+  );
+  expect(receivedOptions.parentElement.parentElement).not.toHaveClass(
+    "flex-row-reverse",
+  );
+  expect(sentOptions.parentElement).not.toContainElement(
+    within(mine).getByText("Tin nhắn của tôi"),
+  );
+  fireEvent.touchEnd(within(theirs).getByText("Tin nhắn của bạn"));
+  expect(receivedOptions).toHaveClass("opacity-100");
+  fireEvent.click(receivedOptions);
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(
+    within(theirs).queryByRole("menuitem", { name: "Trả lời" }),
+  ).not.toBeInTheDocument();
+  expect(receivedOptions).toHaveFocus();
+  fireEvent.click(receivedOptions);
+  fireEvent.pointerDown(document.body);
+  expect(
+    within(theirs).queryByRole("menuitem", { name: "Trả lời" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(receivedOptions);
+  expect(
+    within(theirs).getByRole("menuitem", { name: "Trả lời" }),
+  ).toBeInTheDocument();
+  expect(
+    within(theirs).queryByRole("menuitem", { name: "Sửa" }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(theirs).queryByRole("menuitem", { name: "Gỡ" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(within(theirs).getByRole("menuitem", { name: "Trả lời" }));
   expect(screen.getByText("Đang trả lời")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Tin nhắn mới"), {
     target: { value: "Phản hồi" },
@@ -326,7 +368,11 @@ test("replies to a message and edits then unsends an authored message", async ()
       "Tin nhắn của bạn",
     ),
   ).toBeInTheDocument();
-  fireEvent.click(within(mine).getByRole("button", { name: "Sửa" }));
+  fireEvent.click(sentOptions);
+  expect(within(mine).getByRole("menuitem", { name: "Trả lời" })).toHaveFocus();
+  fireEvent.keyDown(within(mine).getByRole("menu"), { key: "ArrowDown" });
+  expect(within(mine).getByRole("menuitem", { name: "Sửa" })).toHaveFocus();
+  fireEvent.click(within(mine).getByRole("menuitem", { name: "Sửa" }));
   fireEvent.change(within(mine).getByLabelText("Chỉnh sửa tin nhắn"), {
     target: { value: "Đã đổi" },
   });
@@ -339,14 +385,17 @@ test("replies to a message and edits then unsends an authored message", async ()
   );
   await waitFor(() =>
     expect(
-      within(mine).getByRole("button", { name: "Gỡ" }),
+      within(mine).getByRole("button", { name: "Tùy chọn tin nhắn 1" }),
     ).toBeInTheDocument(),
   );
   await waitFor(() =>
     expect(within(mine).getByText("Đã đổi")).toBeInTheDocument(),
   );
-  fireEvent.click(within(mine).getByRole("button", { name: "Gỡ" }));
-  fireEvent.click(within(mine).getByRole("button", { name: "Xác nhận gỡ" }));
+  fireEvent.click(
+    within(mine).getByRole("button", { name: "Tùy chọn tin nhắn 1" }),
+  );
+  fireEvent.click(within(mine).getByRole("menuitem", { name: "Gỡ" }));
+  fireEvent.click(within(mine).getByRole("menuitem", { name: "Xác nhận gỡ" }));
   await waitFor(() =>
     expect(within(mine).getByText("Tin nhắn đã gỡ")).toBeInTheDocument(),
   );
@@ -361,7 +410,10 @@ test("failed reply keeps its target when the draft is retried", async () => {
   const theirs = (await screen.findByText("Tin nhắn của bạn")).closest(
     "[data-chat-message]",
   );
-  fireEvent.click(within(theirs).getByRole("button", { name: "Trả lời" }));
+  fireEvent.click(
+    within(theirs).getByRole("button", { name: "Tùy chọn tin nhắn 2" }),
+  );
+  fireEvent.click(within(theirs).getByRole("menuitem", { name: "Trả lời" }));
   api.post.mockRejectedValueOnce(new Error("network unavailable"));
   fireEvent.change(screen.getByLabelText("Tin nhắn mới"), {
     target: { value: "Thử lại" },
