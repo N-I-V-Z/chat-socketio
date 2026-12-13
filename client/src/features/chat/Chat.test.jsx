@@ -395,7 +395,26 @@ test("replies to a message and edits then unsends an authored message", async ()
     within(mine).getByRole("button", { name: "Tùy chọn tin nhắn 1" }),
   );
   fireEvent.click(within(mine).getByRole("menuitem", { name: "Gỡ" }));
-  fireEvent.click(within(mine).getByRole("menuitem", { name: "Xác nhận gỡ" }));
+  expect(within(mine).queryByRole("menu")).not.toBeInTheDocument();
+  const confirmation = screen.getByRole("dialog", { name: "Gỡ tin nhắn?" });
+  expect(confirmation).toHaveTextContent(
+    "Nội dung tin nhắn sẽ được gỡ cho cả hai phía.",
+  );
+  fireEvent.click(within(confirmation).getByRole("button", { name: "Hủy" }));
+  expect(
+    screen.queryByRole("dialog", { name: "Gỡ tin nhắn?" }),
+  ).not.toBeInTheDocument();
+  expect(api.delete).not.toHaveBeenCalled();
+  fireEvent.click(
+    within(mine).getByRole("button", { name: "Tùy chọn tin nhắn 1" }),
+  );
+  fireEvent.click(within(mine).getByRole("menuitem", { name: "Gỡ" }));
+  fireEvent.click(
+    within(screen.getByRole("dialog", { name: "Gỡ tin nhắn?" })).getByRole(
+      "button",
+      { name: "Gỡ tin nhắn" },
+    ),
+  );
   await waitFor(() =>
     expect(within(mine).getByText("Tin nhắn đã gỡ")).toBeInTheDocument(),
   );

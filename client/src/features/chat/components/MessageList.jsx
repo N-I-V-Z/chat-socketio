@@ -2,6 +2,8 @@ import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { MoreVertical } from "lucide-react";
 import { formatMessageTime, toValidDate } from "../utils/messageDateFormat";
+import Button from "../../../shared/ui/Button";
+import Dialog from "../../../shared/ui/Dialog";
 import AttachmentCard from "./AttachmentCard";
 
 function MessageItem({
@@ -20,7 +22,7 @@ function MessageItem({
   const isSent = Number(msg.senderId) === currentUserId;
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState(msg.message || "");
-  const [isConfirmingUnsend, setIsConfirmingUnsend] = useState(false);
+  const [isUnsendDialogOpen, setIsUnsendDialogOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [menuOpensBelow, setMenuOpensBelow] = useState(false);
   const [menuAlignRight, setMenuAlignRight] = useState(isSent);
@@ -37,13 +39,11 @@ function MessageItem({
     const handleOutsidePointer = (event) => {
       if (actionAreaRef.current?.contains(event.target)) return;
       setIsMenuOpen(false);
-      setIsConfirmingUnsend(false);
       setShowTouchActions(false);
     };
     const handleEscape = (event) => {
       if (event.key !== "Escape") return;
       setIsMenuOpen(false);
-      setIsConfirmingUnsend(false);
       menuButtonRef.current?.focus();
     };
     document.addEventListener("pointerdown", handleOutsidePointer);
@@ -57,7 +57,7 @@ function MessageItem({
   useEffect(() => {
     if (isMenuOpen)
       menuRef.current?.querySelector('[role="menuitem"]')?.focus();
-  }, [isMenuOpen, isConfirmingUnsend]);
+  }, [isMenuOpen]);
 
   return (
     <motion.div
@@ -195,7 +195,6 @@ function MessageItem({
                     : trigger.left + 144 > bounds.right - 8,
                 );
                 setIsMenuOpen((open) => !open);
-                setIsConfirmingUnsend(false);
               }}
               className={`grid size-8 place-items-center rounded-lg border border-white/10 bg-surface/90 text-muted shadow-sm transition-opacity hover:border-white/20 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${isMenuOpen || showTouchActions ? "opacity-100" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"}`}
             >
@@ -224,77 +223,77 @@ function MessageItem({
                 }}
                 className={`absolute z-30 min-w-36 rounded-xl border border-white/10 bg-surface p-1.5 text-xs shadow-panel ${menuOpensBelow ? "top-full mt-2" : "bottom-full mb-2"} ${menuAlignRight ? "right-0" : "left-0"}`}
               >
-                {isConfirmingUnsend ? (
-                  <>
-                    <p className="px-2 py-1.5 text-muted">
-                      Gỡ tin nhắn cho cả hai phía?
-                    </p>
-                    <button
-                      role="menuitem"
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => {
-                        onUnsend(msg.MessageId);
-                        setIsConfirmingUnsend(false);
-                        setIsMenuOpen(false);
-                      }}
-                      className="block w-full rounded-lg px-2 py-2 text-left text-danger hover:bg-white/[0.06]"
-                    >
-                      Xác nhận gỡ
-                    </button>
-                    <button
-                      role="menuitem"
-                      type="button"
-                      onClick={() => setIsConfirmingUnsend(false)}
-                      className="block w-full rounded-lg px-2 py-2 text-left text-muted hover:bg-white/[0.06]"
-                    >
-                      Hủy
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      role="menuitem"
-                      type="button"
-                      onClick={() => {
-                        onReply(msg.MessageId);
-                        setIsMenuOpen(false);
-                      }}
-                      className="block w-full rounded-lg px-2 py-2 text-left text-ink hover:bg-white/[0.06]"
-                    >
-                      Trả lời
-                    </button>
-                    {isSent && !msg.attachments?.length && !!msg.message && (
-                      <button
-                        role="menuitem"
-                        type="button"
-                        onClick={() => {
-                          setEditText(msg.message);
-                          setIsEditing(true);
-                          setIsMenuOpen(false);
-                        }}
-                        className="block w-full rounded-lg px-2 py-2 text-left text-ink hover:bg-white/[0.06]"
-                      >
-                        Sửa
-                      </button>
-                    )}
-                    {isSent && (
-                      <button
-                        role="menuitem"
-                        type="button"
-                        onClick={() => setIsConfirmingUnsend(true)}
-                        className="block w-full rounded-lg px-2 py-2 text-left text-danger hover:bg-white/[0.06]"
-                      >
-                        Gỡ
-                      </button>
-                    )}
-                  </>
+                <button
+                  role="menuitem"
+                  type="button"
+                  onClick={() => {
+                    onReply(msg.MessageId);
+                    setIsMenuOpen(false);
+                  }}
+                  className="block w-full rounded-lg px-2 py-2 text-left text-ink hover:bg-white/[0.06]"
+                >
+                  Trả lời
+                </button>
+                {isSent && !msg.attachments?.length && !!msg.message && (
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => {
+                      setEditText(msg.message);
+                      setIsEditing(true);
+                      setIsMenuOpen(false);
+                    }}
+                    className="block w-full rounded-lg px-2 py-2 text-left text-ink hover:bg-white/[0.06]"
+                  >
+                    Sửa
+                  </button>
+                )}
+                {isSent && (
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      setIsUnsendDialogOpen(true);
+                    }}
+                    className="block w-full rounded-lg px-2 py-2 text-left text-danger hover:bg-white/[0.06]"
+                  >
+                    Gỡ
+                  </button>
                 )}
               </div>
             )}
           </div>
         )}
       </div>
+      {isUnsendDialogOpen && (
+        <Dialog
+          open={isUnsendDialogOpen}
+          onOpenChange={setIsUnsendDialogOpen}
+          title="Gỡ tin nhắn?"
+          description="Nội dung tin nhắn sẽ được gỡ cho cả hai phía. Bạn không thể hoàn tác thao tác này."
+          footer={
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => setIsUnsendDialogOpen(false)}
+              >
+                Hủy
+              </Button>
+              <Button
+                variant="danger"
+                disabled={isBusy}
+                onClick={() => {
+                  onUnsend(msg.MessageId);
+                  setIsUnsendDialogOpen(false);
+                }}
+              >
+                Gỡ tin nhắn
+              </Button>
+            </>
+          }
+        />
+      )}
     </motion.div>
   );
 }
