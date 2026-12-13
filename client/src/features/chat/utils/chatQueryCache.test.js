@@ -1,5 +1,8 @@
 import { queryKeys } from "../../../shared/api/queryKeys";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { waitFor } from "@testing-library/react";
 import {
+  appendConversationMessage,
   appendSocketMessage,
   applyConversationRead,
   applyMessageChange,
@@ -148,6 +151,181 @@ test("an older edit cannot restore a removed reply preview", () => {
     MessageText: null,
     revision: 2,
   });
+});
+
+test("a delayed reply response cannot restore quoted text after unsend", () => {
+  const key = queryKeys.conversation(44);
+  const client = createQueryClient(key, {
+    pages: [
+      {
+        items: [
+          {
+            MessageId: 2,
+            SenderId: 9,
+            MessageText: null,
+            deletedAt: "now",
+            revision: 2,
+          },
+        ],
+      },
+    ],
+  });
+  appendConversationMessage(client, 44, {
+    MessageId: 3,
+    SenderId: 4,
+    MessageText: "reply",
+    replyToMessageId: 2,
+    replyTo: { MessageId: 2, MessageText: "secret", revision: 0 },
+  });
+  expect(client.getQueryData(key).pages[0].items[1].replyTo).toMatchObject({
+    MessageText: null,
+    deletedAt: "now",
+    revision: 2,
+  });
+});
+
+test("unsend cancels a pending stale history fetch before refetching", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const key = queryKeys.conversation(44);
+  const resolvers = [];
+  const observer = new QueryObserver(queryClient, {
+    queryKey: key,
+    queryFn: () => new Promise((resolve) => resolvers.push(resolve)),
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    await waitFor(() => expect(resolvers).toHaveLength(1));
+    applyMessageChange(queryClient, 4, {
+      conversationId: 44,
+      messageId: 2,
+      senderId: 9,
+      receiverId: 4,
+      revision: 1,
+      deletedAt: "now",
+      message: null,
+    });
+    await waitFor(() => expect(resolvers).toHaveLength(2));
+    resolvers[0]({
+      pages: [{ items: [{ MessageId: 2, MessageText: "secret" }] }],
+    });
+    resolvers[1]({
+      pages: [
+        {
+          items: [
+            { MessageId: 2, MessageText: null, deletedAt: "now", revision: 1 },
+          ],
+        },
+      ],
+    });
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData(key).pages[0].items[0].MessageText,
+      ).toBeNull(),
+    );
+  } finally {
+    unsubscribe();
+    queryClient.clear();
+  }
+});
+
+test("unsend protects a populated history cache from a stale refetch", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const key = queryKeys.conversation(44);
+  queryClient.setQueryData(key, {
+    pages: [
+      {
+        items: [
+          { MessageId: 2, SenderId: 9, MessageText: "secret", revision: 0 },
+        ],
+      },
+    ],
+  });
+  const resolvers = [];
+  const observer = new QueryObserver(queryClient, {
+    queryKey: key,
+    staleTime: Infinity,
+    queryFn: () => new Promise((resolve) => resolvers.push(resolve)),
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    void observer.refetch();
+    await waitFor(() => expect(resolvers).toHaveLength(1));
+    applyMessageChange(queryClient, 4, {
+      conversationId: 44,
+      messageId: 2,
+      senderId: 9,
+      receiverId: 4,
+      revision: 1,
+      deletedAt: "now",
+      message: null,
+    });
+    await waitFor(() => expect(resolvers).toHaveLength(2));
+    resolvers[0]({
+      pages: [
+        { items: [{ MessageId: 2, MessageText: "secret", revision: 0 }] },
+      ],
+    });
+    expect(
+      queryClient.getQueryData(key).pages[0].items[0].MessageText,
+    ).toBeNull();
+    resolvers[1]({
+      pages: [
+        {
+          items: [
+            { MessageId: 2, MessageText: null, deletedAt: "now", revision: 1 },
+          ],
+        },
+      ],
+    });
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData(key).pages[0].items[0].MessageText,
+      ).toBeNull(),
+    );
+  } finally {
+    unsubscribe();
+    queryClient.clear();
+  }
+});
+
+test("unsend cancels a stale search fetch before it can show removed text", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const key = ["message-search", 44, "secret"];
+  const resolvers = [];
+  const observer = new QueryObserver(queryClient, {
+    queryKey: key,
+    queryFn: () => new Promise((resolve) => resolvers.push(resolve)),
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    await waitFor(() => expect(resolvers).toHaveLength(1));
+    applyMessageChange(queryClient, 4, {
+      conversationId: 44,
+      messageId: 2,
+      senderId: 9,
+      receiverId: 4,
+      revision: 1,
+      deletedAt: "now",
+      message: null,
+    });
+    await waitFor(() => expect(resolvers).toHaveLength(2));
+    resolvers[0]({
+      pages: [{ items: [{ MessageId: 2, MessageText: "secret" }] }],
+    });
+    resolvers[1]({ pages: [{ items: [] }] });
+    await waitFor(() =>
+      expect(queryClient.getQueryData(key).pages[0].items).toEqual([]),
+    );
+  } finally {
+    unsubscribe();
+    queryClient.clear();
+  }
 });
 
 test("unsend immediately removes stale search results even without cached history", () => {

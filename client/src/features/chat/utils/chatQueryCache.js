@@ -43,12 +43,46 @@ function appendInfiniteMessage(queryData, message) {
     return queryData;
   }
 
+  const replyTarget =
+    message.replyToMessageId == null
+      ? null
+      : queryData.pages
+          .flatMap((page) => page.items || [])
+          .find(
+            (item) =>
+              Number(item.MessageId) === Number(message.replyToMessageId),
+          );
+  const replyTo =
+    replyTarget &&
+    (replyTarget.deletedAt ||
+      Number(replyTarget.revision || 0) >
+        Number(message.replyTo?.revision || 0))
+      ? {
+          MessageId: replyTarget.MessageId,
+          SenderId: replyTarget.SenderId,
+          MessageText: replyTarget.deletedAt ? null : replyTarget.MessageText,
+          deletedAt: replyTarget.deletedAt ?? null,
+          revision: Number(replyTarget.revision || 0),
+        }
+      : message.replyTo;
+  const reconciledMessage =
+    replyTo === message.replyTo ? message : { ...message, replyTo };
   const pages = [...queryData.pages];
   pages[lastPageIndex] = {
     ...lastPage,
-    items: appendUniqueMessage(lastPage.items, message),
+    items: appendUniqueMessage(lastPage.items, reconciledMessage),
   };
   return { ...queryData, pages };
+}
+
+function cancelAndInvalidate(queryClient, queryKey) {
+  if (typeof queryClient.cancelQueries !== "function") {
+    queryClient.invalidateQueries({ queryKey });
+    return;
+  }
+  void Promise.resolve(queryClient.cancelQueries({ queryKey }))
+    .then(() => queryClient.invalidateQueries({ queryKey }))
+    .catch(() => {});
 }
 
 function appendConversationMessage(queryClient, conversationId, message) {
@@ -119,9 +153,7 @@ function invalidateMessageSearch(queryClient, conversationId, messageId) {
     }));
     queryClient.setQueryData(searchKey, { ...searchData, pages: searchPages });
   }
-  queryClient.invalidateQueries({
-    queryKey: ["message-search", conversationId],
-  });
+  cancelAndInvalidate(queryClient, ["message-search", conversationId]);
 }
 
 function applyMessageChange(queryClient, currentUserId, event) {
@@ -142,17 +174,15 @@ function applyMessageChange(queryClient, currentUserId, event) {
   const queryKey = queryKeys.conversation(conversationId);
   const current = queryClient.getQueryData(queryKey);
   if (!current?.pages) {
-    queryClient.invalidateQueries({ queryKey });
+    cancelAndInvalidate(queryClient, queryKey);
     invalidateMessageSearch(queryClient, conversationId, messageId);
     return false;
   }
   let changed = false;
-  let found = false;
   const pages = current.pages.map((page) => {
     if (!Array.isArray(page.items)) return page;
     const items = page.items.map((item) => {
       if (Number(item.MessageId) === messageId) {
-        found = true;
         if (Number(item.revision || 0) >= revision) return item;
         changed = true;
         return {
@@ -195,7 +225,7 @@ function applyMessageChange(queryClient, currentUserId, event) {
       : page;
   });
   if (changed) queryClient.setQueryData(queryKey, { ...current, pages });
-  if (!found) queryClient.invalidateQueries({ queryKey });
+  cancelAndInvalidate(queryClient, queryKey);
   invalidateMessageSearch(queryClient, conversationId, messageId);
   return changed;
 }
