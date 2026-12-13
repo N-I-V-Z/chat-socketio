@@ -311,7 +311,12 @@ async function sendMessageInTransaction({
   );
 }
 
-async function getMessagePage(userId, conversationId, beforeMessageId = null) {
+async function getMessagePage(
+  userId,
+  conversationId,
+  beforeMessageId = null,
+  afterMessageId = null,
+) {
   const membership = await db.ConversationParticipant.findOne({
     attributes: ["conversationId"],
     where: { conversationId, userId },
@@ -320,45 +325,57 @@ async function getMessagePage(userId, conversationId, beforeMessageId = null) {
     throw httpError(404, "CONVERSATION_NOT_FOUND", "Conversation not found");
   }
 
-  const page = await cacheService.getOrLoad(
-    conversationPageKey(conversationId, beforeMessageId),
-    MESSAGE_HISTORY_TTL_SECONDS,
-    async () => {
-      const where = { ConversationId: conversationId };
-      if (beforeMessageId !== null) {
-        where.MessageId = { [Op.lt]: beforeMessageId };
-      }
+  const loadPage = async () => {
+    const where = { ConversationId: conversationId };
+    if (beforeMessageId !== null) {
+      where.MessageId = { [Op.lt]: beforeMessageId };
+    } else if (afterMessageId !== null) {
+      where.MessageId = { [Op.gt]: afterMessageId };
+    }
 
-      const rows = await db.Message.findAll({
-        attributes: [
-          "MessageId",
-          "ConversationId",
-          "SenderId",
-          "MessageText",
-          "Timestamp",
-          "replyToMessageId",
-          "editedAt",
-          "deletedAt",
-          "revision",
-        ],
-        where,
-        order: [["MessageId", "DESC"]],
-        limit: MESSAGE_PAGE_SIZE + 1,
-      });
-      const hasMore = rows.length > MESSAGE_PAGE_SIZE;
-      const items = rows
-        .slice(0, MESSAGE_PAGE_SIZE)
-        .reverse()
-        .map(toPlainMessage);
+    const rows = await db.Message.findAll({
+      attributes: [
+        "MessageId",
+        "ConversationId",
+        "SenderId",
+        "MessageText",
+        "Timestamp",
+        "replyToMessageId",
+        "editedAt",
+        "deletedAt",
+        "revision",
+      ],
+      where,
+      order: [["MessageId", afterMessageId === null ? "DESC" : "ASC"]],
+      limit: MESSAGE_PAGE_SIZE + 1,
+    });
+    const hasMore = rows.length > MESSAGE_PAGE_SIZE;
+    const selected = rows.slice(0, MESSAGE_PAGE_SIZE);
+    const items = (afterMessageId === null ? selected.reverse() : selected).map(
+      toPlainMessage,
+    );
 
-      return {
-        items,
-        hasMore,
-        nextCursor:
-          hasMore && items.length > 0 ? Number(items[0].MessageId) : null,
-      };
-    },
-  );
+    return {
+      items,
+      hasMore,
+      nextCursor:
+        hasMore && items.length > 0
+          ? Number(
+              afterMessageId === null
+                ? items[0].MessageId
+                : items[items.length - 1].MessageId,
+            )
+          : null,
+    };
+  };
+  const page =
+    afterMessageId === null
+      ? await cacheService.getOrLoad(
+          conversationPageKey(conversationId, beforeMessageId),
+          MESSAGE_HISTORY_TTL_SECONDS,
+          loadPage,
+        )
+      : await loadPage();
 
   if (page.items.length === 0) return page;
 
@@ -461,6 +478,10 @@ async function getMessagePage(userId, conversationId, beforeMessageId = null) {
       readReceipts: receiptsByMessageId.get(String(item.MessageId)) || [],
     })),
   };
+}
+
+function getMessagePageAfter(userId, conversationId, afterMessageId) {
+  return getMessagePage(userId, conversationId, null, afterMessageId);
 }
 
 async function searchMessages(
@@ -658,6 +679,7 @@ const messageService = {
   },
 
   getMessagePage,
+  getMessagePageAfter,
   searchMessages,
   editMessage: (userId, conversationId, messageId, text) => {
     if (typeof text !== "string" || !text.trim() || text.length > 4000)

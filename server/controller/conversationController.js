@@ -39,6 +39,16 @@ const putDirectConversation = asyncHandler(async (req, res) => {
 });
 
 const getMessages = asyncHandler(async (req, res) => {
+  if (
+    req.query.beforeMessageId !== undefined &&
+    req.query.afterMessageId !== undefined
+  ) {
+    throw httpError(
+      400,
+      "INVALID_MESSAGE_CURSOR",
+      "Use one message cursor at a time",
+    );
+  }
   const conversationId = parsePositiveId(
     req.params.conversationId,
     "INVALID_CONVERSATION_ID",
@@ -52,11 +62,26 @@ const getMessages = asyncHandler(async (req, res) => {
           "INVALID_MESSAGE_CURSOR",
           "A valid message cursor is required",
         );
-  const page = await messageService.getMessagePage(
-    req.auth.userId,
-    conversationId,
-    beforeMessageId,
-  );
+  const afterMessageId =
+    req.query.afterMessageId === undefined
+      ? null
+      : parsePositiveId(
+          req.query.afterMessageId,
+          "INVALID_MESSAGE_CURSOR",
+          "A valid message cursor is required",
+        );
+  const page =
+    afterMessageId === null
+      ? await messageService.getMessagePage(
+          req.auth.userId,
+          conversationId,
+          beforeMessageId,
+        )
+      : await messageService.getMessagePageAfter(
+          req.auth.userId,
+          conversationId,
+          afterMessageId,
+        );
 
   success(res, page);
 });
