@@ -429,6 +429,7 @@ test("ticketed file streaming preserves byte range and denies nonmembers", async
     attachmentId,
     fileId: "22222222-2222-4222-8222-222222222222",
     MessageId: 9,
+    cleanupState: "attached",
     conversationId: 8,
     contentType: "video/mp4",
     originalName: "clip.mp4",
@@ -440,6 +441,7 @@ test("ticketed file streaming preserves byte range and denies nonmembers", async
   let fetchAttempts = 0;
   const restores = [
     replace(db.MessageAttachment, "findByPk", async () => attachment),
+    replace(db.Message, "findByPk", async () => ({ deletedAt: null })),
     replace(db.Users, "findByPk", async () => ({
       userId: 7,
       isActive: active,

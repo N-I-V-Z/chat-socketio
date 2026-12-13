@@ -10,6 +10,7 @@ A real-time chat application built with React.js, Node.js, and Socket.IO, featur
 - User list display with selectable users.
 - Persistent message storage.
 - Per-contact unread counts, per-message read receipts, and message timestamps.
+- Reply to messages, edit text messages, and unsend your own messages at any time.
 - User authentication and logout functionality.
 - Admin dashboard for user presence and audit events.
 - Kafka-backed chat events with a SQL Server transactional outbox.
@@ -69,6 +70,8 @@ The server applies pending Sequelize migrations before starting. Migration filen
 Roles are restricted to `user` and `admin` by a named SQL Server `CHECK` constraint. The migration validates existing values before enforcing the constraint, so unexpected role values must be resolved rather than silently converted.
 
 Messages belong to conversations, with membership recorded separately in `ConversationParticipants`. Existing direct messages are backfilled into one conversation per user pair. The chat API returns the newest 30 messages first; clients request earlier pages with the exclusive `beforeMessageId` cursor. Selecting a user resolves or creates their direct conversation.
+
+A message can reference an active message in the same conversation through `replyToMessageId`. Authors can edit text-only messages with `PATCH /api/v1/conversations/:conversationId/messages/:messageId` or unsend their own messages with `DELETE` on the same path, without a time limit. Unsent messages remain as tombstones in history; their text and attachments are hidden, search excludes them, and previously issued file tickets stop working. Attachment storage is purged by the background cleanup job when cleanup credentials are configured. Edits and unsends are published through the outbox as `chat.message.changed` and delivered to both participants.
 
 ## Caching
 

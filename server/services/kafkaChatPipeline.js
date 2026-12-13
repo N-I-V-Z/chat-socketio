@@ -167,7 +167,10 @@ function createChatEventPipeline({
         ]
       : [];
     if (
-      event.eventType !== OUTBOX_EVENT_TYPES.CHAT_MESSAGE_CREATED ||
+      ![
+        OUTBOX_EVENT_TYPES.CHAT_MESSAGE_CREATED,
+        OUTBOX_EVENT_TYPES.CHAT_MESSAGE_CHANGED,
+      ].includes(event.eventType) ||
       typeof event.eventId !== "string" ||
       !messageId ||
       !conversationId ||
@@ -188,6 +191,10 @@ function createChatEventPipeline({
         "SenderId",
         "MessageText",
         "Timestamp",
+        "replyToMessageId",
+        "editedAt",
+        "deletedAt",
+        "revision",
       ],
       include: [
         {
@@ -213,18 +220,47 @@ function createChatEventPipeline({
 
     const receiverId =
       recipientUserIds.find((userId) => userId !== senderId) ?? senderId;
-    const attachmentRows = db.MessageAttachment
-      ? await db.MessageAttachment.findAll({
-          where: { MessageId: messageId },
-          order: [["position", "ASC"]],
+    const attachmentRows =
+      db.MessageAttachment && !plainMessage.deletedAt
+        ? await db.MessageAttachment.findAll({
+            where: { MessageId: messageId, cleanupState: "attached" },
+            order: [["position", "ASC"]],
+          })
+        : [];
+    const replyTo = plainMessage.replyToMessageId
+      ? await db.Message.findByPk(plainMessage.replyToMessageId, {
+          attributes: [
+            "MessageId",
+            "SenderId",
+            "MessageText",
+            "deletedAt",
+            "revision",
+          ],
         })
-      : [];
+      : null;
+    const replySummary = replyTo
+      ? typeof replyTo.get === "function"
+        ? replyTo.get({ plain: true })
+        : replyTo
+      : null;
     const messageEvent = {
       senderId,
       receiverId,
       conversationId,
       messageId,
-      message: plainMessage.MessageText,
+      message: plainMessage.deletedAt ? null : plainMessage.MessageText,
+      replyToMessageId: plainMessage.replyToMessageId ?? null,
+      replyTo: replySummary
+        ? {
+            ...replySummary,
+            MessageText: replySummary.deletedAt
+              ? null
+              : replySummary.MessageText,
+          }
+        : null,
+      editedAt: plainMessage.editedAt ?? null,
+      deletedAt: plainMessage.deletedAt ?? null,
+      revision: Number(plainMessage.revision || 0),
       attachments: attachmentRows.map((row) => {
         const item =
           typeof row.get === "function" ? row.get({ plain: true }) : row;
@@ -242,7 +278,12 @@ function createChatEventPipeline({
     };
     const targetUserIds = new Set([senderId, ...recipientUserIds]);
     for (const userId of targetUserIds) {
-      io.to(userRoom(userId)).emit("receiveMessage", messageEvent);
+      io.to(userRoom(userId)).emit(
+        event.eventType === OUTBOX_EVENT_TYPES.CHAT_MESSAGE_CHANGED
+          ? "messageChanged"
+          : "receiveMessage",
+        messageEvent,
+      );
     }
     if (dedupClient?.isReady)
       await dedupClient.set(dedupKey, "1", { EX: 86400 });

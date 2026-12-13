@@ -31,6 +31,16 @@ router.put(
   attachmentController.upload,
 );
 router.post("/:conversationId/messages", conversationController.addMessage);
+router.patch(
+  "/:conversationId/messages/:messageId",
+  requireTrustedOrigin,
+  conversationController.editMessage,
+);
+router.delete(
+  "/:conversationId/messages/:messageId",
+  requireTrustedOrigin,
+  conversationController.unsendMessage,
+);
 router.put(
   "/:conversationId/read-receipt",
   conversationController.updateConversationReadReceipt,

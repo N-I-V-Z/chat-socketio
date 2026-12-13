@@ -3,6 +3,11 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import MessageList from "./MessageList";
 
+jest.mock("../../../shared/ui/Dialog", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
 jest.mock("framer-motion", () => {
   const React = require("react");
   return {

@@ -33,6 +33,10 @@ module.exports = function (sequelize, DataTypes) {
         allowNull: true,
       },
       clientMessageId: { type: DataTypes.UUID, allowNull: true },
+      replyToMessageId: { type: DataTypes.INTEGER, allowNull: true },
+      editedAt: { type: DataTypes.DATE, allowNull: true },
+      deletedAt: { type: DataTypes.DATE, allowNull: true },
+      revision: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
       Timestamp: {
         type: DataTypes.DATE,
         allowNull: true,
@@ -53,6 +57,10 @@ module.exports = function (sequelize, DataTypes) {
         {
           name: "IX_Message_ConversationId_MessageId",
           fields: [{ name: "ConversationId" }, { name: "MessageId" }],
+        },
+        {
+          name: "IX_Message_ReplyToMessageId",
+          fields: [{ name: "replyToMessageId" }],
         },
       ],
     },

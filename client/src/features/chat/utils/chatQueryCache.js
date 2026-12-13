@@ -43,12 +43,46 @@ function appendInfiniteMessage(queryData, message) {
     return queryData;
   }
 
+  const replyTarget =
+    message.replyToMessageId == null
+      ? null
+      : queryData.pages
+          .flatMap((page) => page.items || [])
+          .find(
+            (item) =>
+              Number(item.MessageId) === Number(message.replyToMessageId),
+          );
+  const replyTo =
+    replyTarget &&
+    (replyTarget.deletedAt ||
+      Number(replyTarget.revision || 0) >
+        Number(message.replyTo?.revision || 0))
+      ? {
+          MessageId: replyTarget.MessageId,
+          SenderId: replyTarget.SenderId,
+          MessageText: replyTarget.deletedAt ? null : replyTarget.MessageText,
+          deletedAt: replyTarget.deletedAt ?? null,
+          revision: Number(replyTarget.revision || 0),
+        }
+      : message.replyTo;
+  const reconciledMessage =
+    replyTo === message.replyTo ? message : { ...message, replyTo };
   const pages = [...queryData.pages];
   pages[lastPageIndex] = {
     ...lastPage,
-    items: appendUniqueMessage(lastPage.items, message),
+    items: appendUniqueMessage(lastPage.items, reconciledMessage),
   };
   return { ...queryData, pages };
+}
+
+function cancelAndInvalidate(queryClient, queryKey) {
+  if (typeof queryClient.cancelQueries !== "function") {
+    queryClient.invalidateQueries({ queryKey });
+    return;
+  }
+  void Promise.resolve(queryClient.cancelQueries({ queryKey }))
+    .then(() => queryClient.invalidateQueries({ queryKey }))
+    .catch(() => {});
 }
 
 function appendConversationMessage(queryClient, conversationId, message) {
@@ -80,7 +114,7 @@ function appendSocketMessage(queryClient, currentUserId, event) {
     receiverId < 1 ||
     !Number.isSafeInteger(conversationId) ||
     conversationId < 1 ||
-    typeof event.message !== "string"
+    (typeof event.message !== "string" && event.deletedAt == null)
   ) {
     return false;
   }
@@ -94,10 +128,106 @@ function appendSocketMessage(queryClient, currentUserId, event) {
     ConversationId: conversationId,
     SenderId: senderId,
     MessageText: event.message,
+    replyToMessageId: event.replyToMessageId ?? null,
+    replyTo: event.replyTo ?? null,
+    editedAt: event.editedAt ?? null,
+    deletedAt: event.deletedAt ?? null,
+    revision: Number(event.revision || 0),
     ...(event.attachments?.length ? { attachments: event.attachments } : {}),
     Timestamp: event.timestamp ?? null,
     readReceipts: [],
   });
+}
+
+function invalidateMessageSearch(queryClient, conversationId, messageId) {
+  if (typeof queryClient.getQueriesData !== "function") return;
+  for (const [searchKey, searchData] of queryClient.getQueriesData({
+    queryKey: ["message-search", conversationId],
+  })) {
+    if (!searchData?.pages) continue;
+    const searchPages = searchData.pages.map((page) => ({
+      ...page,
+      items:
+        page.items?.filter((item) => Number(item.MessageId) !== messageId) ||
+        [],
+    }));
+    queryClient.setQueryData(searchKey, { ...searchData, pages: searchPages });
+  }
+  cancelAndInvalidate(queryClient, ["message-search", conversationId]);
+}
+
+function applyMessageChange(queryClient, currentUserId, event) {
+  const userId = Number(currentUserId);
+  const conversationId = Number(event?.conversationId);
+  const messageId = Number(event?.messageId ?? event?.MessageId);
+  const senderId = Number(event?.senderId ?? event?.SenderId);
+  const revision = Number(event?.revision);
+  if (
+    ![userId, conversationId, messageId, senderId].every(
+      (id) => Number.isSafeInteger(id) && id > 0,
+    ) ||
+    !Number.isSafeInteger(revision) ||
+    revision < 1 ||
+    (senderId !== userId && Number(event.receiverId) !== userId)
+  )
+    return false;
+  const queryKey = queryKeys.conversation(conversationId);
+  const current = queryClient.getQueryData(queryKey);
+  if (!current?.pages) {
+    cancelAndInvalidate(queryClient, queryKey);
+    invalidateMessageSearch(queryClient, conversationId, messageId);
+    return false;
+  }
+  let changed = false;
+  const pages = current.pages.map((page) => {
+    if (!Array.isArray(page.items)) return page;
+    const items = page.items.map((item) => {
+      if (Number(item.MessageId) === messageId) {
+        if (Number(item.revision || 0) >= revision) return item;
+        changed = true;
+        return {
+          ...item,
+          MessageText: event.deletedAt
+            ? null
+            : (event.message ?? event.MessageText),
+          attachments: event.deletedAt
+            ? []
+            : (event.attachments ?? item.attachments),
+          editedAt: event.editedAt ?? null,
+          deletedAt: event.deletedAt ?? null,
+          revision,
+          replyToMessageId: event.replyToMessageId ?? item.replyToMessageId,
+          replyTo: event.replyTo ?? item.replyTo,
+        };
+      }
+      if (
+        Number(item.replyToMessageId) === messageId &&
+        Number(item.replyTo?.revision || 0) < revision
+      ) {
+        changed = true;
+        return {
+          ...item,
+          replyTo: {
+            ...item.replyTo,
+            MessageId: messageId,
+            MessageText: event.deletedAt
+              ? null
+              : (event.message ?? event.MessageText),
+            deletedAt: event.deletedAt ?? null,
+            revision,
+          },
+        };
+      }
+      return item;
+    });
+    return items.some((item, index) => item !== page.items[index])
+      ? { ...page, items }
+      : page;
+  });
+  if (changed) queryClient.setQueryData(queryKey, { ...current, pages });
+  cancelAndInvalidate(queryClient, queryKey);
+  invalidateMessageSearch(queryClient, conversationId, messageId);
+  return changed;
 }
 
 function applyConversationRead(
@@ -166,4 +296,5 @@ export {
   appendSocketMessage,
   appendUniqueMessage,
   applyConversationRead,
+  applyMessageChange,
 };

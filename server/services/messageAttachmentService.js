@@ -436,7 +436,7 @@ function publicAttachment(row) {
 async function attachmentsForMessages(messageIds) {
   if (!messageIds.length) return new Map();
   const rows = await db.MessageAttachment.findAll({
-    where: { MessageId: messageIds },
+    where: { MessageId: messageIds, cleanupState: "attached" },
     order: [["position", "ASC"]],
   });
   const byId = new Map();
@@ -461,9 +461,18 @@ function ticketSecret() {
 
 async function getAuthorizedAttachment(attachmentId, userId) {
   const attachment = await db.MessageAttachment.findByPk(attachmentId);
-  if (!attachment || !attachment.MessageId)
+  if (
+    !attachment ||
+    !attachment.MessageId ||
+    attachment.cleanupState !== "attached"
+  )
     throw httpError(404, "ATTACHMENT_NOT_FOUND", "File not found");
   await requireParticipant(attachment.conversationId, userId);
+  const message = await db.Message.findByPk(attachment.MessageId, {
+    attributes: ["deletedAt"],
+  });
+  if (!message || message.deletedAt)
+    throw httpError(404, "ATTACHMENT_NOT_FOUND", "File not found");
   return attachment;
 }
 
@@ -766,6 +775,42 @@ async function cleanupExpired() {
       await db.MessageAttachment.update(
         { cleanupState: "uncertain" },
         { where: { attachmentId: row.attachmentId, MessageId: null } },
+      );
+    }
+  }
+  await db.MessageAttachment.update(
+    { cleanupState: "revoked" },
+    {
+      where: {
+        MessageId: { [Op.ne]: null },
+        cleanupState: "cleaning",
+        updatedAt: { [Op.lt]: new Date(Date.now() - 10 * 60 * 1000) },
+      },
+    },
+  );
+  const revoked = await db.MessageAttachment.findAll({
+    where: { cleanupState: "revoked" },
+    limit: 20,
+  });
+  for (const row of revoked) {
+    const [claimed] = await db.MessageAttachment.update(
+      { cleanupState: "cleaning" },
+      { where: { attachmentId: row.attachmentId, cleanupState: "revoked" } },
+    );
+    if (!claimed) continue;
+    try {
+      await purge(row.fileId);
+      await db.MessageAttachment.destroy({
+        where: { attachmentId: row.attachmentId, cleanupState: "cleaning" },
+      });
+    } catch (error) {
+      logger.error(
+        { err: error, attachmentId: row.attachmentId },
+        "Revoked attachment cleanup failed",
+      );
+      await db.MessageAttachment.update(
+        { cleanupState: "revoked" },
+        { where: { attachmentId: row.attachmentId, cleanupState: "cleaning" } },
       );
     }
   }

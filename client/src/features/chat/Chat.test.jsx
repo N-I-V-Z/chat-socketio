@@ -50,6 +50,8 @@ jest.mock("../../shared/api/client", () => ({
     post: jest.fn(),
     get: jest.fn(),
     put: jest.fn(),
+    patch: jest.fn(),
+    delete: jest.fn(),
   },
   clearAccessToken: jest.fn(),
   getAccessToken: jest.fn(),
@@ -67,6 +69,9 @@ const mockSocket = {
 let queryClient;
 let intersectionObservers;
 let uploadSequence;
+let serverMessageText;
+let serverDeletedAt;
+let serverRevision;
 
 class MockIntersectionObserver {
   constructor(callback, options) {
@@ -117,6 +122,9 @@ function renderChat() {
 beforeEach(() => {
   intersectionObservers = [];
   uploadSequence = 0;
+  serverMessageText = "Tin nhắn của tôi";
+  serverDeletedAt = null;
+  serverRevision = 0;
   refreshAccessToken.mockReset();
   Object.defineProperty(window, "matchMedia", {
     writable: true,
@@ -154,6 +162,16 @@ beforeEach(() => {
             ConversationId: 55,
             SenderId: 7,
             MessageText: payload.message,
+            replyToMessageId: payload.replyToMessageId ?? null,
+            replyTo:
+              payload.replyToMessageId === 2
+                ? {
+                    MessageId: 2,
+                    SenderId: 9,
+                    MessageText: "Tin nhắn của bạn",
+                    deletedAt: null,
+                  }
+                : null,
           },
         },
       });
@@ -181,6 +199,39 @@ beforeEach(() => {
     }
     return Promise.resolve({ data: { data: {} } });
   });
+  api.patch.mockImplementation((_path, payload) => {
+    serverMessageText = payload.message;
+    serverRevision = 1;
+    return Promise.resolve({
+      data: {
+        data: {
+          MessageId: 1,
+          ConversationId: 55,
+          SenderId: 7,
+          MessageText: payload.message,
+          revision: 1,
+          editedAt: "2026-12-12T10:00:00Z",
+        },
+      },
+    });
+  });
+  api.delete.mockImplementation(() => {
+    serverMessageText = null;
+    serverDeletedAt = "2026-12-12T10:01:00Z";
+    serverRevision = 2;
+    return Promise.resolve({
+      data: {
+        data: {
+          MessageId: 1,
+          ConversationId: 55,
+          SenderId: 7,
+          MessageText: null,
+          revision: 2,
+          deletedAt: "2026-12-12T10:01:00Z",
+        },
+      },
+    });
+  });
   api.get.mockImplementation((path) =>
     Promise.resolve({
       data: {
@@ -201,7 +252,9 @@ beforeEach(() => {
                         MessageId: 1,
                         ConversationId: 55,
                         SenderId: 7,
-                        MessageText: "Tin nhắn của tôi",
+                        MessageText: serverMessageText,
+                        deletedAt: serverDeletedAt,
+                        revision: serverRevision,
                         readReceipts: [],
                       },
                       {
@@ -244,6 +297,158 @@ test("keeps sent and received messages on their respective sides", async () => {
       params: undefined,
     });
   });
+});
+
+test("replies to a message and edits then unsends an authored message", async () => {
+  renderChat();
+  fireEvent.click(await screen.findByText("member"));
+  const mine = (await screen.findByText("Tin nhắn của tôi")).closest(
+    "[data-chat-message]",
+  );
+  const theirs = screen
+    .getByText("Tin nhắn của bạn")
+    .closest("[data-chat-message]");
+  const sentOptions = within(mine).getByRole("button", {
+    name: "Tùy chọn tin nhắn 1",
+  });
+  const receivedOptions = within(theirs).getByRole("button", {
+    name: "Tùy chọn tin nhắn 2",
+  });
+  expect(
+    within(mine).queryByRole("menuitem", { name: "Sửa" }),
+  ).not.toBeInTheDocument();
+  expect(sentOptions).toHaveClass("opacity-0", "group-hover:opacity-100");
+  expect(sentOptions.parentElement.parentElement).toHaveClass(
+    "flex-row-reverse",
+  );
+  expect(receivedOptions.parentElement.parentElement).not.toHaveClass(
+    "flex-row-reverse",
+  );
+  expect(sentOptions.parentElement).not.toContainElement(
+    within(mine).getByText("Tin nhắn của tôi"),
+  );
+  fireEvent.touchEnd(within(theirs).getByText("Tin nhắn của bạn"));
+  expect(receivedOptions).toHaveClass("opacity-100");
+  fireEvent.click(receivedOptions);
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(
+    within(theirs).queryByRole("menuitem", { name: "Trả lời" }),
+  ).not.toBeInTheDocument();
+  expect(receivedOptions).toHaveFocus();
+  fireEvent.click(receivedOptions);
+  fireEvent.pointerDown(document.body);
+  expect(
+    within(theirs).queryByRole("menuitem", { name: "Trả lời" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(receivedOptions);
+  expect(
+    within(theirs).getByRole("menuitem", { name: "Trả lời" }),
+  ).toBeInTheDocument();
+  expect(
+    within(theirs).queryByRole("menuitem", { name: "Sửa" }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(theirs).queryByRole("menuitem", { name: "Gỡ" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(within(theirs).getByRole("menuitem", { name: "Trả lời" }));
+  expect(screen.getByText("Đang trả lời")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Tin nhắn mới"), {
+    target: { value: "Phản hồi" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith(
+      "/api/v1/conversations/55/messages",
+      expect.objectContaining({ replyToMessageId: 2, message: "Phản hồi" }),
+    ),
+  );
+  const sentReply = await screen.findByText("Phản hồi");
+  expect(
+    within(sentReply.closest("[data-chat-message]")).getByText(
+      "Tin nhắn của bạn",
+    ),
+  ).toBeInTheDocument();
+  fireEvent.click(sentOptions);
+  expect(within(mine).getByRole("menuitem", { name: "Trả lời" })).toHaveFocus();
+  fireEvent.keyDown(within(mine).getByRole("menu"), { key: "ArrowDown" });
+  expect(within(mine).getByRole("menuitem", { name: "Sửa" })).toHaveFocus();
+  fireEvent.click(within(mine).getByRole("menuitem", { name: "Sửa" }));
+  fireEvent.change(within(mine).getByLabelText("Chỉnh sửa tin nhắn"), {
+    target: { value: "Đã đổi" },
+  });
+  fireEvent.click(within(mine).getByRole("button", { name: "Lưu" }));
+  await waitFor(() =>
+    expect(api.patch).toHaveBeenCalledWith(
+      "/api/v1/conversations/55/messages/1",
+      { message: "Đã đổi" },
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      within(mine).getByRole("button", { name: "Tùy chọn tin nhắn 1" }),
+    ).toBeInTheDocument(),
+  );
+  await waitFor(() =>
+    expect(within(mine).getByText("Đã đổi")).toBeInTheDocument(),
+  );
+  fireEvent.click(
+    within(mine).getByRole("button", { name: "Tùy chọn tin nhắn 1" }),
+  );
+  fireEvent.click(within(mine).getByRole("menuitem", { name: "Gỡ" }));
+  expect(within(mine).queryByRole("menu")).not.toBeInTheDocument();
+  const confirmation = screen.getByRole("dialog", { name: "Gỡ tin nhắn?" });
+  expect(confirmation).toHaveTextContent(
+    "Nội dung tin nhắn sẽ được gỡ cho cả hai phía.",
+  );
+  fireEvent.click(within(confirmation).getByRole("button", { name: "Hủy" }));
+  expect(
+    screen.queryByRole("dialog", { name: "Gỡ tin nhắn?" }),
+  ).not.toBeInTheDocument();
+  expect(api.delete).not.toHaveBeenCalled();
+  fireEvent.click(
+    within(mine).getByRole("button", { name: "Tùy chọn tin nhắn 1" }),
+  );
+  fireEvent.click(within(mine).getByRole("menuitem", { name: "Gỡ" }));
+  fireEvent.click(
+    within(screen.getByRole("dialog", { name: "Gỡ tin nhắn?" })).getByRole(
+      "button",
+      { name: "Gỡ tin nhắn" },
+    ),
+  );
+  await waitFor(() =>
+    expect(within(mine).getByText("Tin nhắn đã gỡ")).toBeInTheDocument(),
+  );
+  expect(api.delete).toHaveBeenCalledWith(
+    "/api/v1/conversations/55/messages/1",
+  );
+});
+
+test("failed reply keeps its target when the draft is retried", async () => {
+  renderChat();
+  fireEvent.click(await screen.findByText("member"));
+  const theirs = (await screen.findByText("Tin nhắn của bạn")).closest(
+    "[data-chat-message]",
+  );
+  fireEvent.click(
+    within(theirs).getByRole("button", { name: "Tùy chọn tin nhắn 2" }),
+  );
+  fireEvent.click(within(theirs).getByRole("menuitem", { name: "Trả lời" }));
+  api.post.mockRejectedValueOnce(new Error("network unavailable"));
+  fireEvent.change(screen.getByLabelText("Tin nhắn mới"), {
+    target: { value: "Thử lại" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));
+  await waitFor(() =>
+    expect(screen.getByLabelText("Tin nhắn mới")).toHaveValue("Thử lại"),
+  );
+  expect(screen.getByText("Đang trả lời")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));
+  await waitFor(() =>
+    expect(api.post).toHaveBeenLastCalledWith(
+      "/api/v1/conversations/55/messages",
+      expect.objectContaining({ message: "Thử lại", replyToMessageId: 2 }),
+    ),
+  );
 });
 
 test("searches unloaded messages and pages older matches without marking them read", async () => {

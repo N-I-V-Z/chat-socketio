@@ -67,6 +67,7 @@ const Chat = () => {
   const uploadQueueRef = useRef({ active: 0, pending: [] });
   const draftRestoreIdRef = useRef(0);
   const [draftRestore, setDraftRestore] = useState(null);
+  const [lastSuccessfulSend, setLastSuccessfulSend] = useState(null);
   const [isCallModalVisible, setIsCallModalVisible] = useState(false);
   const [calling, setCalling] = useState(false);
   const [callHasVideo, setCallHasVideo] = useState(false);
@@ -264,6 +265,11 @@ const Chat = () => {
           senderId: Number(item.SenderId),
           message: item.MessageText,
           attachments: item.attachments || [],
+          replyToMessageId: item.replyToMessageId ?? null,
+          replyTo: item.replyTo ?? null,
+          editedAt: item.editedAt ?? null,
+          deletedAt: item.deletedAt ?? null,
+          revision: item.revision ?? 0,
           Timestamp: item.Timestamp ?? null,
           readReceipts: item.readReceipts || [],
         })),
@@ -412,8 +418,15 @@ const Chat = () => {
       message: text,
       attachmentIds,
       clientMessageId,
+      replyToMessageId,
     }) =>
-      sendConversationMessage(targetId, text, attachmentIds, clientMessageId),
+      sendConversationMessage(
+        targetId,
+        text,
+        attachmentIds,
+        clientMessageId,
+        replyToMessageId,
+      ),
     onSuccess: (savedMessage, variables) => {
       if (variables.attachmentIds?.length) {
         setAttachmentsByPeer((current) => ({
@@ -427,6 +440,10 @@ const Chat = () => {
         variables.conversationId,
         savedMessage,
       );
+      setLastSuccessfulSend({
+        conversationId: variables.conversationId,
+        replyToMessageId: variables.replyToMessageId,
+      });
     },
     onError: (_error, variables) => {
       const key = String(variables.receiverId);
@@ -825,7 +842,7 @@ const Chat = () => {
   }, [closePeerConnection, isCallModalVisible, socket, stopLocalMedia, toast]);
 
   const sendMessage = useCallback(
-    (draft) => {
+    (draft, replyToMessageId = null) => {
       const text = draft.trim();
       const attachments = attachmentsByPeer[draftKey] || [];
       if (
@@ -858,6 +875,7 @@ const Chat = () => {
         message: text,
         attachmentIds,
         clientMessageId,
+        replyToMessageId,
       });
       return true;
     },
@@ -1001,6 +1019,7 @@ const Chat = () => {
           onMessageListScroll={handleMessageListScroll}
           onRequestCall={requestCall}
           onSendMessage={sendMessage}
+          lastSuccessfulSend={lastSuccessfulSend}
           attachments={attachmentsByPeer[draftKey] || []}
           onChooseFiles={chooseFiles}
           onRemoveFile={removeFile}

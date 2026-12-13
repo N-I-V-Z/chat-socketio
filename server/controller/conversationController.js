@@ -105,6 +105,14 @@ const addMessage = asyncHandler(async (req, res) => {
   const message = req.body?.message;
   const attachmentIds = req.body?.attachmentIds ?? [];
   const clientMessageId = req.body?.clientMessageId ?? null;
+  const replyToMessageId =
+    req.body?.replyToMessageId == null
+      ? null
+      : parsePositiveId(
+          req.body.replyToMessageId,
+          "INVALID_REPLY_TARGET",
+          "A valid reply target is required",
+        );
 
   if (
     typeof message !== "string" ||
@@ -137,9 +145,59 @@ const addMessage = asyncHandler(async (req, res) => {
     req.auth.userId,
     conversationId,
     message.trim(),
-    { attachmentIds, clientMessageId },
+    { attachmentIds, clientMessageId, replyToMessageId },
   );
   success(res, savedMessage, 201, "Message saved");
+});
+
+const editMessage = asyncHandler(async (req, res) => {
+  const conversationId = parsePositiveId(
+    req.params.conversationId,
+    "INVALID_CONVERSATION_ID",
+    "A valid conversation is required",
+  );
+  const messageId = parsePositiveId(
+    req.params.messageId,
+    "INVALID_MESSAGE_ID",
+    "A valid message is required",
+  );
+  const message = req.body?.message;
+  if (typeof message !== "string" || !message.trim() || message.length > 4000)
+    throw httpError(
+      400,
+      "INVALID_MESSAGE",
+      "Message must contain 1 to 4000 characters",
+    );
+  success(
+    res,
+    await messageService.editMessage(
+      req.auth.userId,
+      conversationId,
+      messageId,
+      message,
+    ),
+  );
+});
+
+const unsendMessage = asyncHandler(async (req, res) => {
+  const conversationId = parsePositiveId(
+    req.params.conversationId,
+    "INVALID_CONVERSATION_ID",
+    "A valid conversation is required",
+  );
+  const messageId = parsePositiveId(
+    req.params.messageId,
+    "INVALID_MESSAGE_ID",
+    "A valid message is required",
+  );
+  success(
+    res,
+    await messageService.unsendMessage(
+      req.auth.userId,
+      conversationId,
+      messageId,
+    ),
+  );
 });
 
 const getUnreadSummary = asyncHandler(async (req, res) => {
@@ -188,6 +246,8 @@ const updateConversationReadReceipt = asyncHandler(async (req, res) => {
 
 module.exports = {
   addMessage,
+  editMessage,
+  unsendMessage,
   getUnreadSummary,
   getMessages,
   searchMessages,

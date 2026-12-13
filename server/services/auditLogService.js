@@ -13,6 +13,8 @@ const EVENT_TYPES = Object.freeze({
   PRESENCE_CONNECTED: "presence.connected",
   PRESENCE_DISCONNECTED: "presence.disconnected",
   MESSAGE_SENT: "message.sent",
+  MESSAGE_EDITED: "message.edited",
+  MESSAGE_UNSENT: "message.unsent",
   ADMIN_USERS_VIEWED: "admin.users.viewed",
   ADMIN_AUDIT_LOGS_VIEWED: "admin.audit_logs.viewed",
   ACCOUNT_STATUS_CHANGED: "admin.account_status.changed",
