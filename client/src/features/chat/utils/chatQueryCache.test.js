@@ -210,6 +210,9 @@ test("unsend cancels a pending stale history fetch before refetching", async () 
     resolvers[0]({
       pages: [{ items: [{ MessageId: 2, MessageText: "secret" }] }],
     });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(queryClient.getQueryData(key)).toBeUndefined();
     resolvers[1]({
       pages: [
         {
@@ -269,6 +272,8 @@ test("unsend protects a populated history cache from a stale refetch", async () 
         { items: [{ MessageId: 2, MessageText: "secret", revision: 0 }] },
       ],
     });
+    await Promise.resolve();
+    await Promise.resolve();
     expect(
       queryClient.getQueryData(key).pages[0].items[0].MessageText,
     ).toBeNull();
@@ -318,6 +323,9 @@ test("unsend cancels a stale search fetch before it can show removed text", asyn
     resolvers[0]({
       pages: [{ items: [{ MessageId: 2, MessageText: "secret" }] }],
     });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(queryClient.getQueryData(key)).toBeUndefined();
     resolvers[1]({ pages: [{ items: [] }] });
     await waitFor(() =>
       expect(queryClient.getQueryData(key).pages[0].items).toEqual([]),
