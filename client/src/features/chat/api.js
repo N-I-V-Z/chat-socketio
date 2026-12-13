@@ -43,6 +43,21 @@ export async function getConversationMessages(conversationId, beforeMessageId) {
   return response.data.data;
 }
 
+export async function getConversationMessagesAfter(
+  conversationId,
+  afterMessageId,
+  signal,
+) {
+  const response = await api.get(
+    `/api/v1/conversations/${conversationId}/messages`,
+    {
+      params: { afterMessageId },
+      signal,
+    },
+  );
+  return response.data.data;
+}
+
 export async function searchConversationMessages(
   conversationId,
   query,
