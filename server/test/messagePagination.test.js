@@ -253,6 +253,64 @@ test("message pages do not read cache or data for nonparticipants", async () => 
   }
 });
 
+test("after cursor pages return 30 ascending messages with enriched data", async () => {
+  const rows = createRows(
+    Array.from({ length: 31 }, (_, index) => 101 + index),
+  );
+  let queryOptions;
+  const restores = [
+    replace(db.ConversationParticipant, "findOne", async () => ({
+      conversationId: 8,
+    })),
+    replace(db.Message, "findAll", async (options) => {
+      if (!queryOptions) queryOptions = options;
+      return Array.isArray(options.where.MessageId)
+        ? rows.filter((row) => options.where.MessageId.includes(row.MessageId))
+        : rows;
+    }),
+    replace(db.MessageReadReceipt, "findAll", async () => [
+      { MessageId: 101, UserId: 7, readAt: null },
+    ]),
+    replace(
+      attachmentService,
+      "attachmentsForMessages",
+      async () => new Map([["101", [{ attachmentId: "file" }]]]),
+    ),
+  ];
+  try {
+    const page = await messageService.getMessagePageAfter(7, 8, 100);
+    assert.equal(queryOptions.where.MessageId[Op.gt], 100);
+    assert.deepEqual(queryOptions.order, [["MessageId", "ASC"]]);
+    assert.equal(queryOptions.limit, 31);
+    assert.deepEqual(
+      page.items.map(({ MessageId }) => MessageId),
+      rows.slice(0, 30).map(({ MessageId }) => MessageId),
+    );
+    assert.equal(page.nextCursor, 130);
+    assert.equal(page.hasMore, true);
+    assert.deepEqual(page.items[0].attachments, [{ attachmentId: "file" }]);
+    assert.deepEqual(page.items[0].readReceipts, [{ UserId: 7, readAt: null }]);
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+  }
+});
+
+test("after cursor rejects nonparticipants", async () => {
+  const restore = replace(
+    db.ConversationParticipant,
+    "findOne",
+    async () => null,
+  );
+  try {
+    await assert.rejects(
+      messageService.getMessagePageAfter(7, 8, 100),
+      (error) => error.statusCode === 404,
+    );
+  } finally {
+    restore();
+  }
+});
+
 test("direct conversation writes commit before invalidating latest and legacy pages", async () => {
   const restores = [
     replace(db.sequelize, "transaction", async (callback) =>

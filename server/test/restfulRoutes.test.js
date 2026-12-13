@@ -6,6 +6,8 @@ const messageRouter = require("../routes/messageRouter");
 const userRouter = require("../routes/userRouter");
 const attachmentRouter = require("../routes/attachmentRouter");
 const attachmentUploadRouter = require("../routes/attachmentUploadRouter");
+const conversationController = require("../controller/conversationController");
+const messageService = require("../services/messageService");
 
 function routeSignatures(router) {
   return router.stack.flatMap((layer) => {
@@ -54,4 +56,49 @@ test("API routes use resource paths and HTTP methods for reads and writes", () =
     "DELETE /:conversationId/messages/:messageId",
     "PUT /:conversationId/read-receipt",
   ]);
+});
+
+test("message endpoint validates after cursor and rejects conflicting cursors", async () => {
+  const original = messageService.getMessagePageAfter;
+  let called;
+  messageService.getMessagePageAfter = async (...args) => {
+    called = args;
+    return { items: [], hasMore: false, nextCursor: null };
+  };
+  let complete;
+  const response = {
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      complete();
+      return this;
+    },
+  };
+  const invoke = (query) =>
+    new Promise((resolve) => {
+      complete = () => resolve(null);
+      conversationController.getMessages(
+        { params: { conversationId: "8" }, auth: { userId: 7 }, query },
+        response,
+        resolve,
+      );
+    });
+  try {
+    await invoke({ afterMessageId: "100" });
+    assert.deepEqual(called, [7, 8, 100]);
+    assert.deepEqual(response.body.data.items, []);
+    for (const query of [
+      { afterMessageId: "0" },
+      { afterMessageId: "abc" },
+      { beforeMessageId: "1", afterMessageId: "2" },
+    ]) {
+      const error = await invoke(query);
+      assert.equal(error.statusCode, 400);
+    }
+  } finally {
+    messageService.getMessagePageAfter = original;
+  }
 });

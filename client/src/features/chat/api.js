@@ -35,10 +35,32 @@ export async function getDirectConversation(otherUserId) {
   return { conversationId };
 }
 
-export async function getConversationMessages(conversationId, beforeMessageId) {
+export async function getConversationMessages(
+  conversationId,
+  beforeMessageId,
+  signal,
+) {
   const response = await api.get(
     `/api/v1/conversations/${conversationId}/messages`,
-    { params: beforeMessageId == null ? undefined : { beforeMessageId } },
+    {
+      params: beforeMessageId == null ? undefined : { beforeMessageId },
+      signal,
+    },
+  );
+  return response.data.data;
+}
+
+export async function getConversationMessagesAfter(
+  conversationId,
+  afterMessageId,
+  signal,
+) {
+  const response = await api.get(
+    `/api/v1/conversations/${conversationId}/messages`,
+    {
+      params: { afterMessageId },
+      signal,
+    },
   );
   return response.data.data;
 }

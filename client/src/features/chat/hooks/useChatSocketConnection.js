@@ -7,6 +7,10 @@ import {
 } from "../../../shared/api/client";
 import { queryKeys } from "../../../shared/api/queryKeys";
 import { logout } from "../../auth/store/actions/authAction";
+import {
+  cachedMessageCursors,
+  syncCachedConversations,
+} from "./syncCachedConversations";
 
 function useChatSocketConnection({
   socket,
@@ -20,6 +24,10 @@ function useChatSocketConnection({
 
   useEffect(() => {
     let active = true;
+    let hadConnection = Boolean(socket.connected);
+    let syncController = null;
+    let disconnectedCursors = null;
+    let resetOnReconnect = false;
     const handleConnect = () => {
       setIsConnected(true);
       queryClient.invalidateQueries({
@@ -28,6 +36,36 @@ function useChatSocketConnection({
       queryClient.invalidateQueries({
         queryKey: queryKeys.chatUsers(currentUserId),
       });
+      if (hadConnection) {
+        syncController?.abort();
+        const controller = new AbortController();
+        syncController = controller;
+        const options = { startCursors: disconnectedCursors, resetOnReconnect };
+        resetOnReconnect = false;
+        void syncCachedConversations(queryClient, controller.signal, options)
+          .then(({ failed }) => {
+            if (active && !controller.signal.aborted && failed) {
+              resetOnReconnect = true;
+              toast(
+                "Không thể lấy bù đầy đủ tin nhắn. Vui lòng tải lại trang.",
+                "error",
+              );
+            }
+          })
+          .catch(() => {
+            if (active && !controller.signal.aborted) {
+              resetOnReconnect = true;
+              toast(
+                "Không thể lấy bù đầy đủ tin nhắn. Vui lòng tải lại trang.",
+                "error",
+              );
+            }
+          })
+          .finally(() => {
+            if (syncController === controller) syncController = null;
+          });
+      }
+      hadConnection = true;
     };
     const handleExpiredConnection = async () => {
       try {
@@ -36,6 +74,7 @@ function useChatSocketConnection({
       } catch (error) {
         if (!active) return;
         if (error.response?.status === 401) {
+          syncController?.abort();
           clearAccessToken();
           queryClient.clear();
           dispatch(logout());
@@ -52,6 +91,10 @@ function useChatSocketConnection({
       }
     };
     const handleDisconnect = (reason) => {
+      if (syncController && !syncController.signal.aborted)
+        resetOnReconnect = true;
+      syncController?.abort();
+      disconnectedCursors = cachedMessageCursors(queryClient);
       setIsConnected(false);
       if (reason === "io server disconnect") {
         handleExpiredConnection();
@@ -65,6 +108,10 @@ function useChatSocketConnection({
 
     return () => {
       active = false;
+      if (syncController && !syncController.signal.aborted) {
+        queryClient.removeQueries({ queryKey: ["conversation"] });
+      }
+      syncController?.abort();
       socket.off("connect", handleConnect);
       socket.off("connect_error", handleConnectError);
       socket.off("disconnect", handleDisconnect);
