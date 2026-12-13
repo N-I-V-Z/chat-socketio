@@ -12,6 +12,7 @@ jest.mock("react-router-dom", () => {
 });
 jest.mock("./syncCachedConversations", () => ({
   syncCachedConversations: jest.fn(),
+  cachedMessageCursors: jest.fn(() => new Map([[8, 10]])),
 }));
 
 function socket() {
@@ -30,7 +31,10 @@ function socket() {
 
 test("syncs only after reconnect and aborts pending work on disconnect", async () => {
   const chatSocket = socket();
-  const queryClient = { invalidateQueries: jest.fn() };
+  const queryClient = {
+    invalidateQueries: jest.fn(),
+    removeQueries: jest.fn(),
+  };
   const toast = jest.fn();
   syncCachedConversations.mockImplementation(() => new Promise(() => {}));
   const { unmount } = renderHook(() =>
@@ -48,9 +52,18 @@ test("syncs only after reconnect and aborts pending work on disconnect", async (
   await waitFor(() => expect(syncCachedConversations).toHaveBeenCalledTimes(1));
   const signal = syncCachedConversations.mock.calls[0][1];
   expect(signal.aborted).toBe(false);
+  expect(syncCachedConversations.mock.calls[0].length).toBe(3);
+  expect(syncCachedConversations.mock.calls[0][2]).toMatchObject({
+    resetOnReconnect: false,
+  });
   act(() => chatSocket.fire("disconnect", "transport close"));
   expect(signal.aborted).toBe(true);
+  act(() => chatSocket.fire("connect"));
+  expect(syncCachedConversations.mock.calls[1][2].resetOnReconnect).toBe(true);
   unmount();
+  expect(queryClient.removeQueries).toHaveBeenCalledWith({
+    queryKey: ["conversation"],
+  });
 });
 
 afterEach(() => syncCachedConversations.mockReset());

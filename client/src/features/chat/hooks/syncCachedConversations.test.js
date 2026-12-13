@@ -1,8 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
-import { getConversationMessagesAfter } from "../api";
+import { getConversationMessages, getConversationMessagesAfter } from "../api";
 import { syncCachedConversations } from "./syncCachedConversations";
 
-jest.mock("../api", () => ({ getConversationMessagesAfter: jest.fn() }));
+jest.mock("../api", () => ({
+  getConversationMessagesAfter: jest.fn(),
+  getConversationMessages: jest.fn(),
+}));
 
 function clientWith(items) {
   const client = new QueryClient();
@@ -113,4 +116,72 @@ test("upstream errors preserve cache and report failure", async () => {
   ]);
 });
 
-afterEach(() => getConversationMessagesAfter.mockReset());
+test("uses disconnect cursor even when a newer socket message entered the cache", async () => {
+  const client = clientWith([
+    { MessageId: 10 },
+    { MessageId: 12, MessageText: "socket" },
+  ]);
+  getConversationMessagesAfter.mockResolvedValue({
+    items: [{ MessageId: 11 }, { MessageId: 12, MessageText: "server" }],
+    hasMore: false,
+    nextCursor: null,
+  });
+  await syncCachedConversations(client, new AbortController().signal, {
+    startCursors: new Map([[8, 10]]),
+  });
+  expect(getConversationMessagesAfter).toHaveBeenCalledWith(
+    8,
+    10,
+    expect.any(Object),
+  );
+  expect(
+    client
+      .getQueryData(["conversation", 8])
+      .pages[0].items.map((item) => item.MessageId),
+  ).toEqual([10, 11, 12]);
+});
+
+test("refreshes cached edits made while the socket was offline", async () => {
+  const client = clientWith([
+    { MessageId: 10, MessageText: "old", revision: 0 },
+  ]);
+  getConversationMessagesAfter.mockResolvedValue({
+    items: [],
+    hasMore: false,
+    nextCursor: null,
+  });
+  getConversationMessages.mockResolvedValue({
+    items: [{ MessageId: 10, MessageText: "edited", revision: 1 }],
+    hasMore: false,
+    nextCursor: null,
+  });
+  await syncCachedConversations(client, new AbortController().signal);
+  expect(
+    client.getQueryData(["conversation", 8]).pages[0].items[0].MessageText,
+  ).toBe("edited");
+});
+
+test("resets stale history after an interrupted recovery", async () => {
+  const client = clientWith([{ MessageId: 10 }]);
+  const reset = jest.spyOn(client, "resetQueries").mockResolvedValue();
+  await syncCachedConversations(client, new AbortController().signal, {
+    resetOnReconnect: true,
+  });
+  expect(reset).toHaveBeenCalledWith({
+    queryKey: ["conversation", 8],
+    exact: true,
+  });
+  expect(getConversationMessagesAfter).not.toHaveBeenCalled();
+});
+
+beforeEach(() =>
+  getConversationMessages.mockResolvedValue({
+    items: [],
+    hasMore: false,
+    nextCursor: null,
+  }),
+);
+afterEach(() => {
+  getConversationMessagesAfter.mockReset();
+  getConversationMessages.mockReset();
+});
