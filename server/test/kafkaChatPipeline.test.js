@@ -14,7 +14,11 @@ const outboxPayload = {
   recipientUserIds: [9],
 };
 
-function createPipelineFakes({ send, message: messageOverride } = {}) {
+function createPipelineFakes({
+  send,
+  message: messageOverride,
+  notifyUser,
+} = {}) {
   const calls = { emits: [], marks: [], queries: [], sent: [] };
   const consumerHandlers = {};
   const db = {
@@ -91,6 +95,7 @@ function createPipelineFakes({ send, message: messageOverride } = {}) {
     kafka,
     logger,
     pollIntervalMs: 60_000,
+    pushNotifier: { notifyUser: notifyUser || (async () => {}) },
   });
 
   return { calls, consumerHandlers, pipeline };
@@ -149,6 +154,42 @@ test("outbox relay publishes acknowledged events and consumer fans them to user 
   } finally {
     await pipeline.stop();
   }
+});
+
+test("created chat events push only to recipients, while edits do not push", async () => {
+  const notified = [];
+  const { pipeline } = createPipelineFakes({
+    notifyUser: async (id) => notified.push(id),
+  });
+  await pipeline.consumeMessage(
+    Buffer.from(
+      JSON.stringify({ ...outboxPayload, eventType: "chat.message.created" }),
+    ),
+  );
+  await pipeline.consumeMessage(
+    Buffer.from(
+      JSON.stringify({
+        ...outboxPayload,
+        eventType: "chat.message.changed",
+        eventId: "8a65ec09-f34b-41fd-9e4e-1d6652abdf21",
+      }),
+    ),
+  );
+  assert.deepEqual(notified, [9]);
+});
+
+test("push delivery errors do not prevent Socket.IO fanout", async () => {
+  const { calls, pipeline } = createPipelineFakes({
+    notifyUser: async () => {
+      throw new Error("push unavailable");
+    },
+  });
+  await pipeline.consumeMessage(
+    Buffer.from(
+      JSON.stringify({ ...outboxPayload, eventType: "chat.message.created" }),
+    ),
+  );
+  assert.equal(calls.emits.length, 2);
 });
 
 test("changed events emit the current revision and tombstone", async () => {

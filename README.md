@@ -83,6 +83,8 @@ The Socket.IO Redis adapter fans events out across server replicas. Redis is req
 
 ## Notifications and read state
 
+Web Push is optional. Generate VAPID keys with `cd server && npx web-push generate-vapid-keys`, then set `VAPID_SUBJECT` (a contact `mailto:` URL), `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY` on the server. Only the public key is returned to the browser. Web Push requires HTTPS or localhost, a service worker, and an explicit click to grant permission. Each browser can be enabled or disabled separately. The server sends only an aggregate unread count; a visible chat tab suppresses the system notification. The bell in the app always reads the current unread summary from SQL Server.
+
 SQL Server remains authoritative for messages, read receipts, and unread counts. A message, the sender's read receipt, and a `chat.message.created` outbox row are committed in one database transaction. The relay publishes outbox rows to Kafka and marks them published only after broker acknowledgement; failed delivery is retried with bounded backoff. Kafka delivery is at-least-once. The consumer records delivered event IDs in Redis for 24 hours and clients deduplicate messages by `MessageId`; duplicates remain possible around a process crash.
 
 Kafka events contain identifiers rather than message bodies. Consumers load the message from SQL Server and emit it to authenticated Socket.IO user rooms. If Kafka is unavailable, message writes continue to persist in SQL Server and the outbox is retried after Kafka reconnects. Unread totals are recalculated from SQL Server on reconnect; per-user unread data is not stored in the shared user-directory cache.
