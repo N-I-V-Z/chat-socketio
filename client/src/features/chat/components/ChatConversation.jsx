@@ -196,18 +196,6 @@ function ChatConversation({
               <span className="hidden sm:inline">Tìm tin nhắn</span>
             </Button>
           )}
-          {!isSocketConnected && (
-            <span
-              role="status"
-              className="mr-1 inline-flex items-center gap-2 text-xs font-medium text-muted"
-            >
-              <span
-                aria-hidden="true"
-                className="size-2 rounded-full bg-danger"
-              />
-              Đang kết nối lại
-            </span>
-          )}
           {hasValidReceiver && (
             <>
               <Button

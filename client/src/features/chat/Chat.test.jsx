@@ -996,13 +996,13 @@ test("keeps a draft with its recipient when switching conversations", async () =
   );
 });
 
-test("shows reconnecting state only when needed and gates call actions", async () => {
+test("gates call actions while disconnected without a header status", async () => {
   renderChat();
   fireEvent.click(await screen.findByRole("button", { name: "member" }));
   const callButton = screen.getByRole("button", {
     name: "Gọi thoại cho member",
   });
-  expect(screen.getByText("Đang kết nối lại")).toBeInTheDocument();
+  expect(screen.queryByText("Đang kết nối lại")).not.toBeInTheDocument();
   expect(callButton).toBeDisabled();
 
   const onConnect = mockSocket.on.mock.calls.find(
