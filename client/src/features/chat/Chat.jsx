@@ -98,6 +98,8 @@ const Chat = () => {
   const callIdRef = useRef(null);
   const ringTimerRef = useRef(null);
   const incomingTimerRef = useRef(null);
+  const pendingOfferRef = useRef(null);
+  const applyOfferRef = useRef(null);
 
   const receiverIdRef = useRef(receiverId);
   receiverIdRef.current = receiverId;
@@ -694,19 +696,23 @@ const Chat = () => {
       setIsMobileConversationOpen(true);
       setIsCallModalVisible(true);
 
-      const connection = await initializePeerConnection(video, false);
-      if (connection) {
-        socket.emit("callAccepted", { to: from, callId }, (reply) => {
-          if (reply?.ok) return;
+      socket.emit("callAccepted", { to: from, callId }, async (reply) => {
+        if (callIdRef.current !== callId) return;
+        if (!reply?.ok) {
           callIdRef.current = null;
           setIsCallModalVisible(false);
-          connection.close();
-          stopLocalMedia();
           toast("Cuộc gọi đã hết hạn hoặc không còn khả dụng.", "error");
-        });
-      }
+          return;
+        }
+        const connection = await initializePeerConnection(video, false);
+        const pending = pendingOfferRef.current;
+        if (connection && pending?.callId === callId) {
+          pendingOfferRef.current = null;
+          await applyOfferRef.current?.(connection, pending.offer);
+        }
+      });
     },
-    [initializePeerConnection, socket, stopLocalMedia, toast],
+    [initializePeerConnection, socket, toast],
   );
 
   // useEffect đăng ký sự kiện socket giờ đây chỉ chạy một lần duy nhất khi mount
@@ -745,6 +751,7 @@ const Chat = () => {
 
     register("callEnded", ({ callId }) => {
       if (callIdRef.current !== callId) return;
+      pendingOfferRef.current = null;
       clearTimeout(ringTimerRef.current);
       clearTimeout(incomingTimerRef.current);
       callIdRef.current = null;
@@ -756,10 +763,20 @@ const Chat = () => {
       toast("Cuộc gọi đã kết thúc.", "info");
     });
 
-    register("offer", async ({ offer }) => {
-      const activePeerConnection = peerConnectionRef.current;
-      if (!activePeerConnection) return;
-
+    const abortSignaling = () => {
+      if (callIdRef.current)
+        socket.emit("callEnded", {
+          to: receiverIdRef.current,
+          callId: callIdRef.current,
+        });
+      callIdRef.current = null;
+      pendingOfferRef.current = null;
+      closePeerConnection();
+      stopLocalMedia();
+      setIsCallModalVisible(false);
+      toast("Không thể thiết lập cuộc gọi. Vui lòng thử lại.", "error");
+    };
+    const applyOffer = async (activePeerConnection, offer) => {
       try {
         if (activePeerConnection.signalingState === "stable") {
           await activePeerConnection.setRemoteDescription(
@@ -783,8 +800,18 @@ const Chat = () => {
         }
       } catch (error) {
         console.error("Could not accept the call offer", error);
-        toast("Không thể thiết lập cuộc gọi.", "error");
+        abortSignaling();
       }
+    };
+    applyOfferRef.current = applyOffer;
+    register("offer", ({ offer, callId }) => {
+      if (callIdRef.current !== callId) return;
+      const activePeerConnection = peerConnectionRef.current;
+      if (!activePeerConnection) {
+        pendingOfferRef.current = { offer, callId };
+        return;
+      }
+      void applyOffer(activePeerConnection, offer);
     });
 
     register("answer", async ({ answer }) => {
@@ -806,7 +833,7 @@ const Chat = () => {
         }
       } catch (error) {
         console.error("Could not apply the call answer", error);
-        toast("Không thể thiết lập cuộc gọi.", "error");
+        abortSignaling();
       }
     });
 
@@ -819,6 +846,8 @@ const Chat = () => {
     return () => {
       clearTimeout(ringTimerRef.current);
       clearTimeout(incomingTimerRef.current);
+      pendingOfferRef.current = null;
+      applyOfferRef.current = null;
       closePeerConnection();
       stopLocalMedia();
       listeners.forEach(([event, handler]) => socket.off(event, handler));
@@ -938,6 +967,7 @@ const Chat = () => {
   );
 
   const handleCallCancel = useCallback(() => {
+    pendingOfferRef.current = null;
     clearTimeout(ringTimerRef.current);
     setIsCallModalVisible(false);
     closePeerConnection();
@@ -949,6 +979,7 @@ const Chat = () => {
   }, [closePeerConnection, receiverId, socket, stopLocalMedia]);
 
   const handleCallingCancel = useCallback(() => {
+    pendingOfferRef.current = null;
     clearTimeout(ringTimerRef.current);
     if (callIdRef.current)
       socket.emit("callEnded", { to: receiverId, callId: callIdRef.current });

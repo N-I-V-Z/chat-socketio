@@ -100,6 +100,8 @@ services:
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
       CHAT_UPLOAD_TMP_DIR: /var/tmp/chat-uploads
     volumes:
       - chat_upload_tmp:/var/tmp/chat-uploads
