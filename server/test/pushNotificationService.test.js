@@ -4,7 +4,10 @@ const {
   createPushNotificationService,
 } = require("../services/pushNotificationService");
 
-function harness(statusCode) {
+function harness(
+  statusCode,
+  activeFamilies = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"],
+) {
   const calls = { sends: [], deleted: [] };
   const sender = createPushNotificationService({
     db: {
@@ -14,6 +17,7 @@ function harness(statusCode) {
           return [
             {
               endpointHash: "hash",
+              familyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
               endpoint: "https://fcm.googleapis.com/fcm/send/1",
               p256dh: "key",
               auth: "secret",
@@ -23,6 +27,9 @@ function harness(statusCode) {
         destroy: async ({ where }) => {
           calls.deleted.push(where);
         },
+      },
+      RefreshToken: {
+        findAll: async () => activeFamilies.map((familyId) => ({ familyId })),
       },
     },
     webPush: {
@@ -55,10 +62,36 @@ test("push sender delivers only a total unread count and a collapse topic", asyn
     unreadCount: 5,
   });
   assert.equal(calls.sends[0].options.topic, "chat-unread-summary");
+  assert.equal(calls.sends[0].options.timeout, 5000);
   assert.equal(
     calls.sends[0].subscription.endpoint,
     "https://fcm.googleapis.com/fcm/send/1",
   );
+});
+
+test("invalid optional VAPID configuration disables push without crashing chat startup", () => {
+  const sender = createPushNotificationService({
+    db: {},
+    webPush: {
+      setVapidDetails: () => {
+        throw new Error("invalid VAPID key");
+      },
+    },
+    logger: { warn: () => {} },
+    vapid: {
+      subject: "mailto:test@example.com",
+      publicKey: "bad",
+      privateKey: "bad",
+    },
+  });
+  assert.equal(sender.enabled, false);
+});
+
+test("expired login sessions lose their subscription before any push is sent", async () => {
+  const { sender, calls } = harness(undefined, []);
+  await sender.notifyUser(9);
+  assert.equal(calls.sends.length, 0);
+  assert.deepEqual(calls.deleted, [{ userId: 9, endpointHash: "hash" }]);
 });
 
 test("push sender removes expired endpoints without failing the chat event", async () => {

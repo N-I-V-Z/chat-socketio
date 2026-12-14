@@ -40,9 +40,17 @@ function NotificationBell({ userId }) {
   useEffect(() => {
     let active = true;
     pushStatus()
-      .then(({ enabled, subscription }) => {
+      .then(({ enabled, subscription, available }) => {
         if (active)
-          setPush({ status: enabled ? "enabled" : "disabled", subscription });
+          setPush({
+            status:
+              available === false
+                ? "unavailable"
+                : enabled
+                  ? "enabled"
+                  : "disabled",
+            subscription,
+          });
       })
       .catch(() => {
         if (active) setPush({ status: "unsupported", subscription: null });
@@ -171,6 +179,10 @@ function NotificationBell({ userId }) {
             {push.status === "unsupported" ? (
               <p className="text-xs text-muted">
                 Trình duyệt này không hỗ trợ thông báo web.
+              </p>
+            ) : push.status === "unavailable" ? (
+              <p className="text-xs text-muted">
+                Máy chủ chưa cấu hình thông báo web.
               </p>
             ) : (
               <button

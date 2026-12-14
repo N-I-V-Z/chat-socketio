@@ -38,14 +38,18 @@ export async function currentBrowserSubscription() {
 
 export async function pushStatus() {
   ensurePushSupported();
+  const config = (await api.get("/api/v1/push-subscriptions/config")).data.data;
+  if (!config.available)
+    return { available: false, enabled: false, subscription: null };
   const current = await currentBrowserSubscription();
-  if (!current) return { enabled: false, subscription: null };
+  if (!current) return { available: true, enabled: false, subscription: null };
   const response = await api.post("/api/v1/push-subscriptions/current", {
     endpoint: current.endpoint,
   });
   return {
     enabled: Boolean(response.data.data.enabled),
     subscription: current,
+    available: true,
   };
 }
 

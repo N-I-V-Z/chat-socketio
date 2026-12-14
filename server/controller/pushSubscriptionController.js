@@ -2,15 +2,14 @@ const asyncHandler = require("../middleware/asyncHandler");
 const { success } = require("../utils/apiResponse");
 const pushSubscriptions = require("../services/pushSubscriptionService");
 const authService = require("../services/authService");
+const { defaultPushNotifier } = require("../services/pushNotificationService");
 
 const config = asyncHandler(async (_req, res) => {
   success(res, {
-    publicKey: process.env.VAPID_PUBLIC_KEY || null,
-    available: Boolean(
-      process.env.VAPID_PUBLIC_KEY &&
-      process.env.VAPID_PRIVATE_KEY &&
-      process.env.VAPID_SUBJECT,
-    ),
+    publicKey: defaultPushNotifier.enabled
+      ? process.env.VAPID_PUBLIC_KEY
+      : null,
+    available: defaultPushNotifier.enabled,
   });
 });
 const current = asyncHandler(async (req, res) => {

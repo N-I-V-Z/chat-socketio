@@ -4,7 +4,7 @@ const OUTBOX_EVENT_TYPES = require("../constants/outboxEventTypes");
 const { userRoom, parseUserId } = require("../utils/chatUtils"); //[cite: 6]
 const redisConnection = require("./redisConnection");
 const metrics = require("./metrics");
-const { createPushNotificationService } = require("./pushNotificationService");
+const { defaultPushNotifier } = require("./pushNotificationService");
 
 const CHAT_EVENTS_TOPIC = "chat.events";
 const OUTBOX_BATCH_SIZE = 25;
@@ -27,7 +27,7 @@ function createChatEventPipeline({
     .map((broker) => broker.trim())
     .filter(Boolean),
   groupId = process.env.KAFKA_CONSUMER_GROUP || "chat-notifications-v1",
-  pushNotifier = createPushNotificationService(),
+  pushNotifier = defaultPushNotifier,
 } = {}) {
   if (!db || !io) {
     throw new Error("Chat event pipeline requires database and Socket.IO.");

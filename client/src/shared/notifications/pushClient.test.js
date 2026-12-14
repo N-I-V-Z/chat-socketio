@@ -99,3 +99,13 @@ test("status sends the endpoint in a protected request body", async () => {
     endpoint: subscription.endpoint,
   });
 });
+
+test("status reports missing server configuration before offering opt-in", async () => {
+  api.get.mockResolvedValue({
+    data: { data: { available: false, publicKey: null } },
+  });
+  await expect(pushStatus()).resolves.toMatchObject({
+    available: false,
+    enabled: false,
+  });
+});
