@@ -19,16 +19,26 @@ function replace(target, key, value) {
 test("subscription registration transfers a browser endpoint to the signed-in user", async () => {
   const updates = [];
   const restores = [
-    replace(db.RefreshToken, "findOne", async () => ({
-      familyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-    })),
+    replace(db.RefreshToken, "findOne", async (options) => {
+      assert.equal(
+        options.where.familyId,
+        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      );
+      assert.equal(options.where.userId, 7);
+      assert.equal(options.where.tokenHash, undefined);
+      return { familyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
+    }),
     replace(db.PushSubscription, "findOrCreate", async () => [
       { userId: 3, update: async (values) => updates.push(values) },
       false,
     ]),
   ];
   try {
-    await pushSubscriptions.register(7, subscription, "refresh-token");
+    await pushSubscriptions.register(
+      7,
+      subscription,
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    );
     assert.equal(updates[0].userId, 7);
     assert.equal(updates[0].familyId, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
   } finally {

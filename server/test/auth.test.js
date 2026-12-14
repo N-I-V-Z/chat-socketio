@@ -78,6 +78,12 @@ test("access tokens are signed and reject modified tokens", () => {
   );
 });
 
+test("access token carries the login session family for device-scoped push", () => {
+  const familyId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const token = authService.signAccessToken({ userId: 42 }, familyId);
+  assert.equal(authService.verifyAccessToken(token).familyId, familyId);
+});
+
 test("refresh token hashes do not expose the original token", () => {
   const token = "random-refresh-token";
   const hash = authService.hashRefreshToken(token);

@@ -39,8 +39,8 @@ function serializeUser(user) {
   };
 }
 
-function signAccessToken(user) {
-  return jwt.sign({}, getAccessTokenSecret(), {
+function signAccessToken(user, familyId = null) {
+  return jwt.sign(familyId ? { sid: familyId } : {}, getAccessTokenSecret(), {
     algorithm: "HS256",
     subject: String(user.userId),
     issuer: "chat-socketio",
@@ -59,7 +59,11 @@ function verifyAccessToken(token) {
   if (!Number.isSafeInteger(userId) || userId < 1) {
     throw new jwt.JsonWebTokenError("Invalid access token subject.");
   }
-  return { userId, expiresAt: payload.exp };
+  return {
+    userId,
+    familyId: typeof payload.sid === "string" ? payload.sid : null,
+    expiresAt: payload.exp,
+  };
 }
 
 function refreshCookieOptions() {
@@ -108,7 +112,7 @@ async function createRefreshSession(userId, res, familyId = randomUUID()) {
 
   setRefreshCookie(res, refreshToken);
   return {
-    accessToken: signAccessToken(user),
+    accessToken: signAccessToken(user, familyId),
     user: serializeUser(user),
   };
 }
@@ -221,7 +225,7 @@ async function refreshSession(token, res) {
 
   setRefreshCookie(res, nextToken);
   return {
-    accessToken: signAccessToken(user),
+    accessToken: signAccessToken(user, storedToken.familyId),
     user: serializeUser(user),
   };
 }

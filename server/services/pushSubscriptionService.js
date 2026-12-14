@@ -1,7 +1,7 @@
 const { createHash } = require("node:crypto");
 const db = require("../models");
 const httpError = require("../utils/httpError");
-const authService = require("./authService");
+const { Op } = require("sequelize");
 
 const ALLOWED_HOSTS = new Set([
   "fcm.googleapis.com",
@@ -56,7 +56,7 @@ function endpointHash(endpoint) {
   return createHash("sha256").update(endpoint).digest("hex");
 }
 
-async function register(userId, subscription, refreshToken) {
+async function register(userId, subscription, familyId) {
   const endpoint = validateEndpoint(subscription?.endpoint);
   if (
     !validateKey(subscription?.keys?.p256dh) ||
@@ -68,14 +68,15 @@ async function register(userId, subscription, refreshToken) {
       "Invalid push subscription",
     );
   }
-  if (!refreshToken)
+  if (!familyId)
     throw httpError(401, "UNAUTHORIZED", "Authentication required");
   const session = await db.RefreshToken.findOne({
     attributes: ["familyId"],
     where: {
       userId,
-      tokenHash: authService.hashRefreshToken(refreshToken),
+      familyId,
       revokedAt: null,
+      expiresAt: { [Op.gt]: new Date() },
     },
   });
   if (!session) throw httpError(401, "UNAUTHORIZED", "Authentication required");

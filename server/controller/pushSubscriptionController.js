@@ -1,7 +1,6 @@
 const asyncHandler = require("../middleware/asyncHandler");
 const { success } = require("../utils/apiResponse");
 const pushSubscriptions = require("../services/pushSubscriptionService");
-const authService = require("../services/authService");
 const { defaultPushNotifier } = require("../services/pushNotificationService");
 
 const config = asyncHandler(async (_req, res) => {
@@ -23,7 +22,7 @@ const register = asyncHandler(async (req, res) => {
   const result = await pushSubscriptions.register(
     req.auth.userId,
     req.body,
-    req.cookies?.[authService.REFRESH_COOKIE],
+    req.auth.familyId,
   );
   success(res, result, 201);
 });
