@@ -39,6 +39,8 @@ Hai giới hạn đáng chú ý trong mã hiện tại:
 | Theo nhu cầu                  | Upload tiếp tục sau gián đoạn | Tải file lớn theo chunk và tiếp tục từ vị trí đã nhận                                                                  | L + bên lưu trữ | File Storage Platform cần API resumable/idempotency hoặc tra cứu upload theo request ID               | Mạng đứt giữa chừng không buộc gửi lại toàn bộ file và không tạo file mồ côi                           |
 | Ưu tiên sau khi xử lý ingress | Upload bất đồng bộ            | Trả `202` sau khi server nhận đủ file; xử lý MP4/storage bằng job bền vững và hiển thị trạng thái đến khi `ready`      | L               | Ingress nhận đủ 512 MiB; volume tạm bền vững; cần idempotency hoặc đối soát khi storage trả lời mơ hồ | Người dùng không phải chờ FFmpeg/storage trong request; restart không mất job hoặc nhân đôi attachment |
 
+**Cập nhật mục 4:** Mã ứng dụng đã hỗ trợ TURN bằng credential có hạn, lỗi kết nối rõ ràng và metrics kết quả kết nối. Việc nghiệm thu giữa hai mạng NAT chặt vẫn cần triển khai một dịch vụ TURN thật, cấu hình `TURN_URLS`/`TURN_SHARED_SECRET` và kiểm thử hai phía.
+
 ### Hạng mục 3a: Bạn bè và lời mời kết bạn — chưa được phép triển khai
 
 **Điều kiện bắt đầu:** Hoàn thành và nghiệm thu hạng mục 3 “Thông báo web tùy chọn” trước khi viết migration, API hoặc UI cho bạn bè. Sau đó lập đặc tả và implementation plan riêng dựa trên trạng thái thực tế của hệ thống thông báo; không gộp việc triển khai bạn bè vào hạng mục thông báo.
