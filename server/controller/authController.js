@@ -4,6 +4,7 @@ const asyncHandler = require("../middleware/asyncHandler");
 const { success } = require("../utils/apiResponse");
 const httpError = require("../utils/httpError");
 const auditLogService = require("../services/auditLogService");
+const pushSubscriptions = require("../services/pushSubscriptionService");
 
 function validateCredentials(userName, password, isRegistration) {
   if (
@@ -24,7 +25,7 @@ function validateCredentials(userName, password, isRegistration) {
     throw httpError(
       400,
       "INVALID_PASSWORD",
-      "Password must be at least 8 characters and no more than 72 bytes"
+      "Password must be at least 8 characters and no more than 72 bytes",
     );
   }
 
@@ -35,7 +36,7 @@ const login = asyncHandler(async (req, res) => {
   const { userName, password } = validateCredentials(
     req.body?.userName,
     req.body?.password,
-    false
+    false,
   );
   const user = await authService.authenticate(userName, password);
 
@@ -62,7 +63,7 @@ const register = asyncHandler(async (req, res) => {
   const { userName, password } = validateCredentials(
     req.body?.userName,
     req.body?.password,
-    true
+    true,
   );
 
   try {
@@ -80,7 +81,7 @@ const refresh = asyncHandler(async (req, res) => {
   try {
     const session = await authService.refreshSession(
       req.cookies?.[authService.REFRESH_COOKIE],
-      res
+      res,
     );
     success(res, session, 200, "Token refreshed");
   } catch (error) {
@@ -93,7 +94,8 @@ const refresh = asyncHandler(async (req, res) => {
 
 const logout = asyncHandler(async (req, res) => {
   const userId = await authService.revokeRefreshSession(
-    req.cookies?.[authService.REFRESH_COOKIE]
+    req.cookies?.[authService.REFRESH_COOKIE],
+    (id) => pushSubscriptions.revokeIfPresent(id, req.body?.pushEndpoint),
   );
   authService.clearRefreshCookie(res);
   await auditLogService.recordEvent({

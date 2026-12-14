@@ -6,6 +6,7 @@ const messageRouter = require("../routes/messageRouter");
 const userRouter = require("../routes/userRouter");
 const attachmentRouter = require("../routes/attachmentRouter");
 const attachmentUploadRouter = require("../routes/attachmentUploadRouter");
+const pushSubscriptionRouter = require("../routes/pushSubscriptionRouter");
 const conversationController = require("../controller/conversationController");
 const messageService = require("../services/messageService");
 
@@ -42,6 +43,12 @@ test("API routes use resource paths and HTTP methods for reads and writes", () =
     "PUT /:uploadId/chunks",
     "POST /:uploadId/complete",
     "DELETE /:uploadId",
+  ]);
+  assert.deepEqual(routeSignatures(pushSubscriptionRouter), [
+    "GET /config",
+    "GET /current",
+    "POST /",
+    "DELETE /",
   ]);
   assert.deepEqual(routeSignatures(conversationRouter), [
     "PUT /direct/:otherUserId",

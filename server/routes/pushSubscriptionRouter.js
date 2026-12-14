@@ -1,0 +1,11 @@
+const router = require("express").Router();
+const requireAccessToken = require("../middleware/requireAccessToken");
+const requireTrustedOrigin = require("../middleware/requireTrustedOrigin");
+const controller = require("../controller/pushSubscriptionController");
+
+router.use(requireAccessToken);
+router.get("/config", controller.config);
+router.get("/current", controller.current);
+router.post("/", requireTrustedOrigin, controller.register);
+router.delete("/", requireTrustedOrigin, controller.revoke);
+module.exports = router;

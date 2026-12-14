@@ -9,6 +9,7 @@ var _MessageReadReceipt = require("./MessageReadReceipt");
 var _OutboxEvent = require("./OutboxEvent");
 var _MessageAttachment = require("./MessageAttachment");
 var _AttachmentUpload = require("./AttachmentUpload");
+var _PushSubscription = require("./PushSubscription");
 
 function initModels(sequelize) {
   var Message = _Message(sequelize, DataTypes);
@@ -21,6 +22,12 @@ function initModels(sequelize) {
   var OutboxEvent = _OutboxEvent(sequelize, DataTypes);
   var MessageAttachment = _MessageAttachment(sequelize, DataTypes);
   var AttachmentUpload = _AttachmentUpload(sequelize, DataTypes);
+  var PushSubscription = _PushSubscription(sequelize, DataTypes);
+  PushSubscription.belongsTo(Users, { as: "User", foreignKey: "userId" });
+  Users.hasMany(PushSubscription, {
+    as: "PushSubscriptions",
+    foreignKey: "userId",
+  });
   Message.hasMany(MessageAttachment, {
     as: "Attachments",
     foreignKey: "MessageId",
@@ -82,6 +89,7 @@ function initModels(sequelize) {
     OutboxEvent,
     MessageAttachment,
     AttachmentUpload,
+    PushSubscription,
   };
 }
 module.exports = initModels;

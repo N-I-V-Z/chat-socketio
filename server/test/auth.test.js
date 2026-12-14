@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const authService = require("../services/authService");
+const db = require("../models");
 const {
   hashPassword,
   verifyAndUpgradePassword,
@@ -82,6 +83,27 @@ test("refresh token hashes do not expose the original token", () => {
   const hash = authService.hashRefreshToken(token);
   assert.notEqual(hash, token);
   assert.equal(authService.hashRefreshToken(token), hash);
+});
+
+test("logout revokes the device subscription before revoking its session", async () => {
+  const originalFind = db.RefreshToken.findOne;
+  const originalUpdate = db.RefreshToken.update;
+  const steps = [];
+  db.RefreshToken.findOne = async () => ({ userId: 7 });
+  db.RefreshToken.update = async () => {
+    steps.push("session");
+    return [1];
+  };
+  try {
+    await authService.revokeRefreshSession("token", async (userId) => {
+      assert.equal(userId, 7);
+      steps.push("subscription");
+    });
+    assert.deepEqual(steps, ["subscription", "session"]);
+  } finally {
+    db.RefreshToken.findOne = originalFind;
+    db.RefreshToken.update = originalUpdate;
+  }
 });
 
 test("auth migration stores refresh tokens and hashes legacy user passwords", async () => {

@@ -226,7 +226,7 @@ async function refreshSession(token, res) {
   };
 }
 
-async function revokeRefreshSession(token) {
+async function revokeRefreshSession(token, onBeforeRevoke) {
   if (!token) {
     return null;
   }
@@ -241,6 +241,8 @@ async function revokeRefreshSession(token) {
   if (!storedToken) {
     return null;
   }
+
+  if (onBeforeRevoke) await onBeforeRevoke(storedToken.userId);
 
   await db.RefreshToken.update(
     { revokedAt: new Date() },
