@@ -46,7 +46,7 @@ test("API routes use resource paths and HTTP methods for reads and writes", () =
   ]);
   assert.deepEqual(routeSignatures(pushSubscriptionRouter), [
     "GET /config",
-    "GET /current",
+    "POST /current",
     "POST /",
     "DELETE /",
   ]);

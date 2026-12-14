@@ -17,6 +17,7 @@ module.exports = {
         references: { model: "Users", key: "userId" },
         onDelete: "CASCADE",
       },
+      familyId: { type: DataTypes.UUID, allowNull: false },
       endpointHash: {
         type: DataTypes.STRING(64),
         allowNull: false,
@@ -33,6 +34,9 @@ module.exports = {
     });
     await queryInterface.addIndex("PushSubscriptions", ["userId"], {
       name: "IX_PushSubscriptions_UserId",
+    });
+    await queryInterface.addIndex("PushSubscriptions", ["familyId"], {
+      name: "IX_PushSubscriptions_FamilyId",
     });
   },
   async down(queryInterface) {

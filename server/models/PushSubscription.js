@@ -8,6 +8,7 @@ module.exports = function (sequelize, DataTypes) {
         autoIncrement: true,
       },
       userId: { type: DataTypes.INTEGER, allowNull: false },
+      familyId: { type: DataTypes.UUID, allowNull: false },
       endpointHash: {
         type: DataTypes.STRING(64),
         allowNull: false,

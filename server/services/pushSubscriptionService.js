@@ -1,6 +1,7 @@
 const { createHash } = require("node:crypto");
 const db = require("../models");
 const httpError = require("../utils/httpError");
+const authService = require("./authService");
 
 const ALLOWED_HOSTS = new Set([
   "fcm.googleapis.com",
@@ -55,7 +56,7 @@ function endpointHash(endpoint) {
   return createHash("sha256").update(endpoint).digest("hex");
 }
 
-async function register(userId, subscription) {
+async function register(userId, subscription, refreshToken) {
   const endpoint = validateEndpoint(subscription?.endpoint);
   if (
     !validateKey(subscription?.keys?.p256dh) ||
@@ -67,9 +68,21 @@ async function register(userId, subscription) {
       "Invalid push subscription",
     );
   }
+  if (!refreshToken)
+    throw httpError(401, "UNAUTHORIZED", "Authentication required");
+  const session = await db.RefreshToken.findOne({
+    attributes: ["familyId"],
+    where: {
+      userId,
+      tokenHash: authService.hashRefreshToken(refreshToken),
+      revokedAt: null,
+    },
+  });
+  if (!session) throw httpError(401, "UNAUTHORIZED", "Authentication required");
   const hash = endpointHash(endpoint);
   const values = {
     userId,
+    familyId: session.familyId,
     endpointHash: hash,
     endpoint,
     p256dh: subscription.keys.p256dh,
@@ -81,6 +94,11 @@ async function register(userId, subscription) {
   });
   if (!created) await stored.update(values);
   return { enabled: true };
+}
+
+async function revokeSession(userId, familyId) {
+  if (!userId || !familyId) return;
+  await db.PushSubscription.destroy({ where: { userId, familyId } });
 }
 
 async function isEnabled(userId, endpoint) {
@@ -108,4 +126,11 @@ async function revokeIfPresent(userId, endpoint) {
   }
 }
 
-module.exports = { register, isEnabled, revoke, revokeIfPresent, endpointHash };
+module.exports = {
+  register,
+  isEnabled,
+  revoke,
+  revokeIfPresent,
+  revokeSession,
+  endpointHash,
+};

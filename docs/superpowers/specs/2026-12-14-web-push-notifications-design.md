@@ -9,7 +9,7 @@ Người dùng tự bật Web Push cho từng trình duyệt để nhận tin kh
 - Chỉ yêu cầu quyền trình duyệt sau khi người dùng bấm bật. API đăng ký yêu cầu access token và trusted origin. Mỗi endpoint thuộc tối đa một tài khoản.
 - Push chứa tổng số tin chưa đọc, không chứa nội dung tin, tên người gửi hay mã hội thoại. Service worker chỉ hiển thị khi không có tab chat đang hiển thị; dùng cùng một notification tag để thay thế thông báo cũ.
 - Chuông lấy số chưa đọc từ API hiện có. Chọn hội thoại từ danh sách đưa người dùng tới hội thoại đó. Không tự đánh dấu đã đọc khi xem chuông.
-- Tắt trên thiết bị xóa subscription ở server và browser. Đăng xuất xóa subscription của thiết bị ở server trước khi hoàn tất đăng xuất; server dọn endpoint đã hết hạn khi gửi.
+- Subscription gắn với family ID của phiên đăng nhập. Tắt trên thiết bị xóa subscription ở server và browser. Đăng xuất xóa subscription của phiên đó ở server trước khi hoàn tất đăng xuất; server dọn endpoint đã hết hạn khi gửi.
 - Web Push chỉ khả dụng trên secure context/localhost khi cấu hình VAPID đầy đủ. Các trình duyệt không hỗ trợ có trạng thái rõ ràng.
 
 ## Rủi ro và giới hạn

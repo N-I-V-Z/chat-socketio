@@ -232,7 +232,7 @@ async function revokeRefreshSession(token, onBeforeRevoke) {
   }
 
   const storedToken = await db.RefreshToken.findOne({
-    attributes: ["userId"],
+    attributes: ["userId", "familyId"],
     where: {
       tokenHash: hashRefreshToken(token),
       revokedAt: null,
@@ -242,7 +242,8 @@ async function revokeRefreshSession(token, onBeforeRevoke) {
     return null;
   }
 
-  if (onBeforeRevoke) await onBeforeRevoke(storedToken.userId);
+  if (onBeforeRevoke)
+    await onBeforeRevoke(storedToken.userId, storedToken.familyId);
 
   await db.RefreshToken.update(
     { revokedAt: new Date() },

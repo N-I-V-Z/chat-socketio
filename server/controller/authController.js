@@ -95,7 +95,10 @@ const refresh = asyncHandler(async (req, res) => {
 const logout = asyncHandler(async (req, res) => {
   const userId = await authService.revokeRefreshSession(
     req.cookies?.[authService.REFRESH_COOKIE],
-    (id) => pushSubscriptions.revokeIfPresent(id, req.body?.pushEndpoint),
+    async (id, familyId) => {
+      await pushSubscriptions.revokeSession(id, familyId);
+      await pushSubscriptions.revokeIfPresent(id, req.body?.pushEndpoint);
+    },
   );
   authService.clearRefreshCookie(res);
   await auditLogService.recordEvent({

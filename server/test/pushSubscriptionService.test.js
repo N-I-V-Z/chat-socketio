@@ -19,16 +19,40 @@ function replace(target, key, value) {
 test("subscription registration transfers a browser endpoint to the signed-in user", async () => {
   const updates = [];
   const restores = [
+    replace(db.RefreshToken, "findOne", async () => ({
+      familyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    })),
     replace(db.PushSubscription, "findOrCreate", async () => [
       { userId: 3, update: async (values) => updates.push(values) },
       false,
     ]),
   ];
   try {
-    await pushSubscriptions.register(7, subscription);
+    await pushSubscriptions.register(7, subscription, "refresh-token");
     assert.equal(updates[0].userId, 7);
+    assert.equal(updates[0].familyId, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
   } finally {
     restores.reverse().forEach((restore) => restore());
+  }
+});
+
+test("logout revokes every endpoint bound to that device session", async () => {
+  let where;
+  const restore = replace(db.PushSubscription, "destroy", async (options) => {
+    where = options.where;
+    return 1;
+  });
+  try {
+    await pushSubscriptions.revokeSession(
+      7,
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    );
+    assert.deepEqual(where, {
+      userId: 7,
+      familyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    });
+  } finally {
+    restore();
   }
 });
 
