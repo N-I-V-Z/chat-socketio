@@ -7,6 +7,7 @@ import {
   LogOut,
   MessageCircle,
   MessagesSquare,
+  Settings2,
   ShieldCheck,
 } from "lucide-react";
 import api, { clearAccessToken } from "../api/client";
@@ -32,6 +33,7 @@ function AuthenticatedLayout() {
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const destinations = [
     { to: "/chat", label: "Tin nhắn", Icon: MessagesSquare },
+    { to: "/settings", label: "Cài đặt", Icon: Settings2 },
   ];
 
   if (user?.role === "admin") {
@@ -210,7 +212,7 @@ function AuthenticatedLayout() {
         <div
           className={cn(
             "mx-auto grid max-w-sm",
-            destinations.length === 1 ? "grid-cols-1" : "grid-cols-2",
+            destinations.length === 3 ? "grid-cols-3" : "grid-cols-2",
           )}
         >
           {destinations.map(({ to, label, Icon }) => (

@@ -4,16 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import NotificationBell from "./NotificationBell";
 import { getUnreadSummary, listChatUsers } from "../../features/chat/api";
-import { enablePushNotifications, pushStatus } from "./pushClient";
 
 jest.mock("../../features/chat/api", () => ({
   getUnreadSummary: jest.fn(),
   listChatUsers: jest.fn(),
-}));
-jest.mock("./pushClient", () => ({
-  pushStatus: jest.fn(),
-  enablePushNotifications: jest.fn(),
-  disablePushNotifications: jest.fn(),
 }));
 
 beforeEach(() => {
@@ -25,8 +19,6 @@ beforeEach(() => {
     { userId: 9, userName: "An" },
     { userId: 10, userName: "Bình" },
   ]);
-  pushStatus.mockResolvedValue({ enabled: false, subscription: null });
-  enablePushNotifications.mockResolvedValue({ endpoint: "device" });
 });
 
 afterEach(() => jest.clearAllMocks());
@@ -51,7 +43,7 @@ test("bell shows aggregate unread count and grouped conversations", async () => 
   expect(screen.getByText(/5 tin nhắn chưa đọc/)).toBeTruthy();
 });
 
-test("push is enabled only after clicking the explicit control", async () => {
+test("bell only shows unread messages, without push settings", async () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -63,13 +55,12 @@ test("push is enabled only after clicking the explicit control", async () => {
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: /Thông báo/ }));
-  expect(enablePushNotifications).not.toHaveBeenCalled();
-  const enable = await screen.findByRole("button", {
-    name: /Bật thông báo web/,
-  });
-  await waitFor(() => expect(enable.disabled).toBe(false));
-  fireEvent.click(enable);
-  await waitFor(() => expect(enablePushNotifications).toHaveBeenCalledTimes(1));
+  await screen.findByRole("dialog", { name: "Thông báo" });
+  expect(
+    screen.queryByRole("button", {
+      name: /Bật thông báo web|Tắt thông báo web/,
+    }),
+  ).toBeNull();
 });
 
 test("notification panel escapes the sidebar stacking layer", async () => {

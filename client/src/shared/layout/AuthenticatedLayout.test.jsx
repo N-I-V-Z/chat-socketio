@@ -63,6 +63,7 @@ function renderLayout(user, initialPath = "/chat") {
               <Routes>
                 <Route element={<AuthenticatedLayout />}>
                   <Route path="/chat" element={<p>Khu vực trò chuyện</p>} />
+                  <Route path="/settings" element={<p>Khu vực cài đặt</p>} />
                   <Route path="/admin" element={<p>Khu vực quản trị</p>} />
                 </Route>
                 <Route path="/" element={<p>Đã đăng xuất</p>} />
@@ -92,6 +93,7 @@ test("shows the admin destination only for admin accounts", () => {
   });
 
   expect(screen.queryAllByRole("link", { name: "Quản trị" })).toHaveLength(0);
+  expect(screen.getAllByRole("link", { name: "Cài đặt" })).toHaveLength(2);
   unmount();
 
   renderLayout({ userId: 7, userName: "nivz", role: "admin" });

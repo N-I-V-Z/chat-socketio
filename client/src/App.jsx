@@ -11,6 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import Login from "./features/auth/Login";
 import Register from "./features/auth/Register";
 import Chat from "./features/chat/Chat";
+import SettingsPage from "./features/settings/SettingsPage";
 import AdminDashboard from "./features/admin/AdminDashboard";
 import AuthenticatedLayout from "./shared/layout/AuthenticatedLayout";
 import { login, logout } from "./features/auth/store/actions/authAction";
@@ -86,6 +87,7 @@ function AppRoutes() {
         }
       >
         <Route path="/chat" element={<Chat />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route
           path="/admin"
           element={

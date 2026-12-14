@@ -5,20 +5,12 @@ import { useNavigate } from "react-router-dom";
 import { Bell, X } from "lucide-react";
 import { getUnreadSummary, listChatUsers } from "../../features/chat/api";
 import { queryKeys } from "../api/queryKeys";
-import {
-  disablePushNotifications,
-  enablePushNotifications,
-  pushStatus,
-} from "./pushClient";
 
 function NotificationBell({ userId }) {
   const navigate = useNavigate();
   const wrapperRef = useRef(null);
   const panelRef = useRef(null);
   const [open, setOpen] = useState(false);
-  const [push, setPush] = useState({ status: "loading", subscription: null });
-  const [pushBusy, setPushBusy] = useState(false);
-  const [pushError, setPushError] = useState("");
   const unreadQuery = useQuery({
     queryKey: queryKeys.unreadSummary(userId),
     queryFn: getUnreadSummary,
@@ -40,29 +32,6 @@ function NotificationBell({ userId }) {
   );
 
   useEffect(() => {
-    let active = true;
-    pushStatus()
-      .then(({ enabled, subscription, available }) => {
-        if (active)
-          setPush({
-            status:
-              available === false
-                ? "unavailable"
-                : enabled
-                  ? "enabled"
-                  : "disabled",
-            subscription,
-          });
-      })
-      .catch(() => {
-        if (active) setPush({ status: "unsupported", subscription: null });
-      });
-    return () => {
-      active = false;
-    };
-  }, [userId]);
-
-  useEffect(() => {
     if (!open) return undefined;
     const handleKey = (event) => {
       if (event.key === "Escape") setOpen(false);
@@ -81,24 +50,6 @@ function NotificationBell({ userId }) {
       document.removeEventListener("pointerdown", handlePointer);
     };
   }, [open]);
-
-  const togglePush = async () => {
-    setPushBusy(true);
-    setPushError("");
-    try {
-      if (push.status === "enabled") {
-        await disablePushNotifications(push.subscription);
-        setPush({ status: "disabled", subscription: null });
-      } else {
-        const subscription = await enablePushNotifications();
-        setPush({ status: "enabled", subscription });
-      }
-    } catch (error) {
-      setPushError(error.message || "Không thể thay đổi thông báo web.");
-    } finally {
-      setPushBusy(false);
-    }
-  };
 
   return (
     <div ref={wrapperRef} className="relative">
@@ -183,33 +134,6 @@ function NotificationBell({ userId }) {
                 </li>
               ))}
             </ul>
-            <div className="mt-4 border-t border-white/10 pt-4">
-              {push.status === "unsupported" ? (
-                <p className="text-xs text-muted">
-                  Trình duyệt này không hỗ trợ thông báo web.
-                </p>
-              ) : push.status === "unavailable" ? (
-                <p className="text-xs text-muted">
-                  Máy chủ chưa cấu hình thông báo web.
-                </p>
-              ) : (
-                <button
-                  type="button"
-                  disabled={pushBusy || push.status === "loading"}
-                  onClick={togglePush}
-                  className="rounded-lg border border-cyan-300/30 px-3 py-2 text-sm font-semibold text-cyan-100 hover:bg-cyan-300/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50"
-                >
-                  {push.status === "enabled"
-                    ? "Tắt thông báo web trên thiết bị này"
-                    : "Bật thông báo web"}
-                </button>
-              )}
-              {pushError && (
-                <p role="alert" className="mt-2 text-xs text-danger">
-                  {pushError}
-                </p>
-              )}
-            </div>
           </section>,
           document.body,
         )}
