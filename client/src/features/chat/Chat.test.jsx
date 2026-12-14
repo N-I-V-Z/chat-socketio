@@ -92,7 +92,7 @@ class MockIntersectionObserver {
   }
 }
 
-function renderChat() {
+function renderChat(initialEntry = "/chat") {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -109,7 +109,7 @@ function renderChat() {
   return render(
     <QueryClientProvider client={queryClient}>
       <Provider store={store}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[initialEntry]}>
           <ToastProvider>
             <Chat />
           </ToastProvider>
@@ -277,6 +277,13 @@ beforeEach(() => {
 afterEach(() => {
   queryClient?.clear();
   jest.clearAllMocks();
+});
+
+test("opens the contact selected from the notification bell", async () => {
+  renderChat("/chat?userId=9");
+  await waitFor(() =>
+    expect(api.put).toHaveBeenCalledWith("/api/v1/conversations/direct/9"),
+  );
 });
 
 test("keeps sent and received messages on their respective sides", async () => {
