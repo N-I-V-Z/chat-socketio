@@ -9,6 +9,16 @@ import api, { clearAccessToken } from "../api/client";
 import rootReducer from "../../features/auth/store/reduces/rootReducer";
 import { ToastProvider } from "../ui/ToastProvider";
 import AuthenticatedLayout from "./AuthenticatedLayout";
+import {
+  pushEndpointForLogout,
+  unsubscribeAfterLogout,
+} from "../notifications/pushClient";
+
+jest.mock("../notifications/NotificationBell", () => () => null);
+jest.mock("../notifications/pushClient", () => ({
+  pushEndpointForLogout: jest.fn(),
+  unsubscribeAfterLogout: jest.fn(),
+}));
 
 jest.mock("../api/client", () => ({
   __esModule: true,
@@ -53,6 +63,7 @@ function renderLayout(user, initialPath = "/chat") {
               <Routes>
                 <Route element={<AuthenticatedLayout />}>
                   <Route path="/chat" element={<p>Khu vực trò chuyện</p>} />
+                  <Route path="/settings" element={<p>Khu vực cài đặt</p>} />
                   <Route path="/admin" element={<p>Khu vực quản trị</p>} />
                 </Route>
                 <Route path="/" element={<p>Đã đăng xuất</p>} />
@@ -68,6 +79,10 @@ function renderLayout(user, initialPath = "/chat") {
 beforeEach(() => {
   api.post.mockReset();
   clearAccessToken.mockReset();
+  pushEndpointForLogout.mockResolvedValue(
+    "https://fcm.googleapis.com/fcm/send/device",
+  );
+  unsubscribeAfterLogout.mockResolvedValue();
 });
 
 test("shows the admin destination only for admin accounts", () => {
@@ -78,6 +93,7 @@ test("shows the admin destination only for admin accounts", () => {
   });
 
   expect(screen.queryAllByRole("link", { name: "Quản trị" })).toHaveLength(0);
+  expect(screen.getAllByRole("link", { name: "Cài đặt" })).toHaveLength(2);
   unmount();
 
   renderLayout({ userId: 7, userName: "nivz", role: "admin" });
@@ -101,7 +117,10 @@ test("revokes the refresh token and clears the authenticated session on logout",
   fireEvent.click(within(dialog).getByRole("button", { name: "Đăng xuất" }));
 
   expect(await screen.findByText("Đã đăng xuất")).toBeInTheDocument();
-  expect(api.post).toHaveBeenCalledWith("/api/v1/auth/logout");
+  expect(api.post).toHaveBeenCalledWith("/api/v1/auth/logout", {
+    pushEndpoint: "https://fcm.googleapis.com/fcm/send/device",
+  });
+  expect(unsubscribeAfterLogout).toHaveBeenCalledTimes(1);
   expect(clearAccessToken).toHaveBeenCalledTimes(1);
   expect(clearQueryCache).toHaveBeenCalledTimes(1);
   expect(store.getState().auth.isLoggedIn).toBe(false);

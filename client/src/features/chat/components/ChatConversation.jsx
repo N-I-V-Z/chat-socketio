@@ -269,15 +269,20 @@ function ChatConversation({
               </button>
             </div>
           )}
-          {isSearchOpen && (
-            <MessageSearch
-              conversationId={conversationId}
-              currentUserId={currentUserId}
-              selectedUserName={selectedUserName}
-            />
-          )}
+          <div
+            className={isSearchOpen ? "flex min-h-0 flex-1 flex-col" : "hidden"}
+          >
+            {isSearchOpen && (
+              <MessageSearch
+                conversationId={conversationId}
+                currentUserId={currentUserId}
+                selectedUserName={selectedUserName}
+              />
+            )}
+          </div>
           <MessageList
-            key={conversationId}
+            key="message-list"
+            conversationId={conversationId}
             isSearchOpen={isSearchOpen}
             currentUserId={currentUserId}
             isDirectConversationPending={directConversationQuery.isPending}

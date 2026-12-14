@@ -7,6 +7,7 @@ import {
   LogOut,
   MessageCircle,
   MessagesSquare,
+  Settings2,
   ShieldCheck,
 } from "lucide-react";
 import api, { clearAccessToken } from "../api/client";
@@ -16,6 +17,11 @@ import Dialog from "../ui/Dialog";
 import { useToast } from "../ui/ToastProvider";
 import { cn } from "../ui/cn";
 import Avatar from "../ui/Avatar";
+import NotificationBell from "../notifications/NotificationBell";
+import {
+  pushEndpointForLogout,
+  unsubscribeAfterLogout,
+} from "../notifications/pushClient";
 
 function AuthenticatedLayout() {
   const navigate = useNavigate();
@@ -27,6 +33,7 @@ function AuthenticatedLayout() {
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const destinations = [
     { to: "/chat", label: "Tin nhắn", Icon: MessagesSquare },
+    { to: "/settings", label: "Cài đặt", Icon: Settings2 },
   ];
 
   if (user?.role === "admin") {
@@ -39,7 +46,9 @@ function AuthenticatedLayout() {
 
   const handleLogout = async () => {
     try {
-      await api.post("/api/v1/auth/logout");
+      const pushEndpoint = await pushEndpointForLogout();
+      await api.post("/api/v1/auth/logout", { pushEndpoint });
+      await unsubscribeAfterLogout();
     } catch (error) {
       console.error("Could not revoke the refresh token", error);
       toast("Đăng xuất không thành công. Vui lòng thử lại.", "error");
@@ -88,6 +97,7 @@ function AuthenticatedLayout() {
           <span className="font-bold">Chat</span>
         </Link>
         <div className="flex items-center gap-2">
+          <NotificationBell userId={user?.userId} />
           <Avatar
             user={user}
             className="size-8 rounded-xl border border-white/10 bg-white/[0.06] text-xs font-bold text-cyan-100"
@@ -165,6 +175,7 @@ function AuthenticatedLayout() {
         </nav>
 
         <div className="mt-auto flex flex-col items-center gap-3">
+          <NotificationBell userId={user?.userId} />
           <span
             aria-label={`Đã đăng nhập với tên ${user?.userName || "người dùng"}`}
             title={user?.userName || "Tài khoản"}
@@ -201,7 +212,7 @@ function AuthenticatedLayout() {
         <div
           className={cn(
             "mx-auto grid max-w-sm",
-            destinations.length === 1 ? "grid-cols-1" : "grid-cols-2",
+            destinations.length === 3 ? "grid-cols-3" : "grid-cols-2",
           )}
         >
           {destinations.map(({ to, label, Icon }) => (

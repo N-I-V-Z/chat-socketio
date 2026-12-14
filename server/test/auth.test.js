@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const authService = require("../services/authService");
+const db = require("../models");
 const {
   hashPassword,
   verifyAndUpgradePassword,
@@ -77,11 +78,38 @@ test("access tokens are signed and reject modified tokens", () => {
   );
 });
 
+test("access token carries the login session family for device-scoped push", () => {
+  const familyId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const token = authService.signAccessToken({ userId: 42 }, familyId);
+  assert.equal(authService.verifyAccessToken(token).familyId, familyId);
+});
+
 test("refresh token hashes do not expose the original token", () => {
   const token = "random-refresh-token";
   const hash = authService.hashRefreshToken(token);
   assert.notEqual(hash, token);
   assert.equal(authService.hashRefreshToken(token), hash);
+});
+
+test("logout revokes the device subscription before revoking its session", async () => {
+  const originalFind = db.RefreshToken.findOne;
+  const originalUpdate = db.RefreshToken.update;
+  const steps = [];
+  db.RefreshToken.findOne = async () => ({ userId: 7 });
+  db.RefreshToken.update = async () => {
+    steps.push("session");
+    return [1];
+  };
+  try {
+    await authService.revokeRefreshSession("token", async (userId) => {
+      assert.equal(userId, 7);
+      steps.push("subscription");
+    });
+    assert.deepEqual(steps, ["subscription", "session"]);
+  } finally {
+    db.RefreshToken.findOne = originalFind;
+    db.RefreshToken.update = originalUpdate;
+  }
 });
 
 test("auth migration stores refresh tokens and hashes legacy user passwords", async () => {

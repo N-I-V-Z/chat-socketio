@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { useSelector } from "react-redux";
+import { useSearchParams } from "react-router-dom";
 import {
   useInfiniteQuery,
   useMutation,
@@ -47,6 +48,8 @@ const SCROLL_EDGE_PX = 72;
 const BOTTOM_THRESHOLD_PX = 96;
 
 const Chat = () => {
+  const [searchParams] = useSearchParams();
+  const notificationPeerId = Number(searchParams.get("userId"));
   const queryClient = useQueryClient();
   const toast = useToast();
   const socket = useMemo(
@@ -60,6 +63,12 @@ const Chat = () => {
   const [receiverId, setReceiverId] = useState("");
   const [isMobileConversationOpen, setIsMobileConversationOpen] =
     useState(false);
+  useEffect(() => {
+    if (!Number.isSafeInteger(notificationPeerId) || notificationPeerId < 1)
+      return;
+    setReceiverId(String(notificationPeerId));
+    setIsMobileConversationOpen(true);
+  }, [notificationPeerId]);
   const draftsRef = useRef({});
   const [attachmentsByPeer, setAttachmentsByPeer] = useState({});
   const retryFileMessageRef = useRef({});

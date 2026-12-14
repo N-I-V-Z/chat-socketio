@@ -42,6 +42,14 @@ jest.mock("./features/chat/Chat", () => {
   };
 });
 
+jest.mock("./features/settings/SettingsPage", () => {
+  const React = jest.requireActual("react");
+  return {
+    __esModule: true,
+    default: () => React.createElement("p", null, "Settings screen"),
+  };
+});
+
 jest.mock("./features/admin/AdminDashboard", () => {
   const React = jest.requireActual("react");
   return {
@@ -115,6 +123,15 @@ test("allows an admin to open the admin route inside the shared shell", async ()
 
   expect(await screen.findByText("Admin screen")).toBeInTheDocument();
   expect(screen.getAllByRole("link", { name: "Quản trị" })).toHaveLength(2);
+});
+
+test("opens settings inside the authenticated shell", async () => {
+  refreshAccessToken.mockResolvedValue({
+    user: { userId: 9, userName: "member", role: "user" },
+  });
+  await renderApp("/settings");
+  expect(await screen.findByText("Settings screen")).toBeInTheDocument();
+  expect(screen.getAllByRole("link", { name: "Cài đặt" })).toHaveLength(2);
 });
 
 test("redirects unauthenticated visitors to login from the admin route", async () => {

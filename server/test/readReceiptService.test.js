@@ -16,14 +16,30 @@ test("unread summary is scoped to the requesting user and normalizes SQL counts"
   const originalQuery = db.sequelize.query;
   db.sequelize.query = async (sql, options) => {
     assert.match(sql, /MessageReadReceipts/);
+    assert.match(sql, /MAX\(\[m\]\.\[Timestamp\]\) AS \[latestMessageAt\]/);
+    assert.match(sql, /\[sender\]\.\[userName\] AS \[peerName\]/);
     assert.equal(options.replacements.userId, 7);
     assert.equal(options.type, QueryTypes.SELECT);
-    return [{ conversationId: "55", peerUserId: "9", unreadCount: "4" }];
+    return [
+      {
+        conversationId: "55",
+        peerUserId: "9",
+        peerName: "An",
+        unreadCount: "4",
+        latestMessageAt: new Date("2026-12-14T10:00:00Z"),
+      },
+    ];
   };
 
   try {
     assert.deepEqual(await readReceiptService.getUnreadSummary(7), [
-      { conversationId: 55, peerUserId: 9, unreadCount: 4 },
+      {
+        conversationId: 55,
+        peerUserId: 9,
+        peerName: "An",
+        unreadCount: 4,
+        latestMessageAt: "2026-12-14T10:00:00.000Z",
+      },
     ]);
   } finally {
     db.sequelize.query = originalQuery;
