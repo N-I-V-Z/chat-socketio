@@ -20,10 +20,28 @@ self.addEventListener("push", (event) => {
       });
       if (windows.some((client) => client.visibilityState === "visible"))
         return;
+      const names = Array.isArray(payload.senderNames)
+        ? payload.senderNames
+            .filter((name) => typeof name === "string" && name.trim())
+            .slice(0, 2)
+        : [];
+      const otherCount = Number(payload.otherSenderCount) || 0;
+      const namedSenders = names.join(
+        names.length === 2 && otherCount === 0 ? " và " : ", ",
+      );
+      const senders =
+        otherCount > 0
+          ? [namedSenders, `${otherCount} người khác`]
+              .filter(Boolean)
+              .join(" và ")
+          : namedSenders;
+      const senderText = senders ? ` từ ${senders}` : "";
+      const timestamp = Date.parse(payload.latestMessageAt);
       await self.registration.showNotification("Tin nhắn chưa đọc", {
-        body: `Bạn có ${count} tin nhắn chưa đọc.`,
+        body: `Bạn có ${count} tin nhắn chưa đọc${senderText}.`,
         tag: "chat-unread-summary",
         renotify: false,
+        ...(Number.isFinite(timestamp) ? { timestamp } : {}),
         data: { path: "chat" },
       });
     })(),

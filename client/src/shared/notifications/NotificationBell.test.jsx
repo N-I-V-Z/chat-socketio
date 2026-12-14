@@ -3,21 +3,28 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import NotificationBell from "./NotificationBell";
-import { getUnreadSummary, listChatUsers } from "../../features/chat/api";
+import { getUnreadSummary } from "../../features/chat/api";
 
 jest.mock("../../features/chat/api", () => ({
   getUnreadSummary: jest.fn(),
-  listChatUsers: jest.fn(),
 }));
 
 beforeEach(() => {
   getUnreadSummary.mockResolvedValue([
-    { peerUserId: 9, conversationId: 3, unreadCount: 2 },
-    { peerUserId: 10, conversationId: 4, unreadCount: 3 },
-  ]);
-  listChatUsers.mockResolvedValue([
-    { userId: 9, userName: "An" },
-    { userId: 10, userName: "Bình" },
+    {
+      peerUserId: 9,
+      peerName: "An",
+      conversationId: 3,
+      unreadCount: 2,
+      latestMessageAt: new Date(Date.now() - 90_000).toISOString(),
+    },
+    {
+      peerUserId: 10,
+      peerName: "Bình",
+      conversationId: 4,
+      unreadCount: 3,
+      latestMessageAt: new Date(Date.now() - 120_000).toISOString(),
+    },
   ]);
 });
 
@@ -38,8 +45,12 @@ test("bell shows aggregate unread count and grouped conversations", async () => 
     expect(screen.getByRole("button", { name: /Thông báo.*5/ })).toBeTruthy(),
   );
   fireEvent.click(screen.getByRole("button", { name: /Thông báo.*5/ }));
-  expect(await screen.findByText("An")).toBeTruthy();
+  expect(
+    await screen.findByText("Bạn có 2 tin nhắn chưa đọc từ", { exact: false }),
+  ).toBeTruthy();
+  expect(screen.getByText("An")).toBeTruthy();
   expect(screen.getByText("Bình")).toBeTruthy();
+  expect(screen.getByText("1 phút trước")).toBeTruthy();
   expect(screen.getByText(/5 tin nhắn chưa đọc/)).toBeTruthy();
 });
 

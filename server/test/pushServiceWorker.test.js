@@ -26,18 +26,30 @@ function worker(openClients) {
   return { handlers, notices };
 }
 
-test("service worker shows one generic summary when no tab is visible", async () => {
+test("service worker shows named unread summary and timestamp when no tab is visible", async () => {
   const { handlers, notices } = worker([]);
   let pending;
   handlers.get("push")({
-    data: { json: () => ({ type: "unread-summary", unreadCount: 5 }) },
+    data: {
+      json: () => ({
+        type: "unread-summary",
+        unreadCount: 5,
+        senderNames: ["An"],
+        otherSenderCount: 0,
+        latestMessageAt: "2026-12-14T10:00:00.000Z",
+      }),
+    },
     waitUntil: (promise) => {
       pending = promise;
     },
   });
   await pending;
   assert.equal(notices.length, 1);
-  assert.match(notices[0].options.body, /5 tin nhắn chưa đọc/);
+  assert.equal(notices[0].options.body, "Bạn có 5 tin nhắn chưa đọc từ An.");
+  assert.equal(
+    notices[0].options.timestamp,
+    Date.parse("2026-12-14T10:00:00.000Z"),
+  );
   assert.equal(notices[0].options.tag, "chat-unread-summary");
   assert.equal(JSON.stringify(notices[0]).includes("messageId"), false);
 });
@@ -53,4 +65,27 @@ test("service worker suppresses system notification while a chat tab is visible"
   });
   await pending;
   assert.equal(notices.length, 0);
+});
+
+test("service worker summarizes multiple senders in one notification", async () => {
+  const { handlers, notices } = worker([]);
+  let pending;
+  handlers.get("push")({
+    data: {
+      json: () => ({
+        type: "unread-summary",
+        unreadCount: 8,
+        senderNames: ["An", "Bình"],
+        otherSenderCount: 1,
+      }),
+    },
+    waitUntil: (promise) => {
+      pending = promise;
+    },
+  });
+  await pending;
+  assert.equal(
+    notices[0].options.body,
+    "Bạn có 8 tin nhắn chưa đọc từ An, Bình và 1 người khác.",
+  );
 });

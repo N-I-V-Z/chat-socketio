@@ -3,33 +3,38 @@ import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Bell, X } from "lucide-react";
-import { getUnreadSummary, listChatUsers } from "../../features/chat/api";
+import { getUnreadSummary } from "../../features/chat/api";
 import { queryKeys } from "../api/queryKeys";
+import { relativeTime } from "./relativeTime";
 
 function NotificationBell({ userId }) {
   const navigate = useNavigate();
   const wrapperRef = useRef(null);
   const panelRef = useRef(null);
   const [open, setOpen] = useState(false);
+  const [now, setNow] = useState(Date.now());
   const unreadQuery = useQuery({
     queryKey: queryKeys.unreadSummary(userId),
     queryFn: getUnreadSummary,
     enabled: Number.isSafeInteger(Number(userId)) && Number(userId) > 0,
     refetchInterval: 30_000,
   });
-  const usersQuery = useQuery({
-    queryKey: queryKeys.chatUsers(userId),
-    queryFn: listChatUsers,
-    enabled: open,
-  });
-  const unread = unreadQuery.data || [];
+  const unread = [...(unreadQuery.data || [])].sort(
+    (a, b) =>
+      new Date(b.latestMessageAt || 0).getTime() -
+      new Date(a.latestMessageAt || 0).getTime(),
+  );
   const total = unread.reduce(
     (sum, item) => sum + Number(item.unreadCount || 0),
     0,
   );
-  const users = new Map(
-    (usersQuery.data || []).map((user) => [Number(user.userId), user]),
-  );
+
+  useEffect(() => {
+    if (!open) return undefined;
+    setNow(Date.now());
+    const interval = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(interval);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -121,14 +126,23 @@ function NotificationBell({ userId }) {
                       setOpen(false);
                       navigate(`/chat?userId=${Number(item.peerUserId)}`);
                     }}
-                    className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-sm hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                    className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
                   >
-                    <span className="truncate">
-                      {users.get(Number(item.peerUserId))?.userName ||
-                        `Người dùng #${item.peerUserId}`}
-                    </span>
-                    <span className="rounded-full bg-cyan-400/15 px-2 py-0.5 font-mono text-xs text-cyan-200">
-                      {item.unreadCount}
+                    <span className="min-w-0">
+                      <span className="block">
+                        Bạn có {item.unreadCount} tin nhắn chưa đọc từ{" "}
+                        <strong>
+                          {item.peerName || `Người dùng #${item.peerUserId}`}
+                        </strong>
+                      </span>
+                      {item.latestMessageAt && (
+                        <time
+                          dateTime={item.latestMessageAt}
+                          className="mt-1 block text-xs text-muted"
+                        >
+                          {relativeTime(item.latestMessageAt, now)}
+                        </time>
+                      )}
                     </span>
                   </button>
                 </li>
