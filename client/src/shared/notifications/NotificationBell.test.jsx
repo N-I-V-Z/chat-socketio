@@ -71,3 +71,23 @@ test("push is enabled only after clicking the explicit control", async () => {
   fireEvent.click(enable);
   await waitFor(() => expect(enablePushNotifications).toHaveBeenCalledTimes(1));
 });
+
+test("notification panel escapes the sidebar stacking layer", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const { getByTestId } = render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <aside data-testid="sidebar">
+          <NotificationBell userId={7} />
+        </aside>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Thông báo/ }));
+  const panel = await screen.findByRole("dialog", { name: "Thông báo" });
+  expect(getByTestId("sidebar").contains(panel)).toBe(false);
+  fireEvent.pointerDown(panel);
+  expect(screen.getByRole("dialog", { name: "Thông báo" })).toBe(panel);
+});
