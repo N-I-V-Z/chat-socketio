@@ -38,6 +38,18 @@ const fileStorageTimeToHeaders = new client.Histogram({
   buckets: [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30],
   registers: [register],
 });
+const callConnectionOutcomes = new client.Counter({
+  name: "chat_call_connection_outcomes_total",
+  help: "WebRTC connection outcomes reported by authenticated call participants",
+  labelNames: ["outcome"],
+  registers: [register],
+});
+const callConnectionSeconds = new client.Histogram({
+  name: "chat_call_connection_seconds",
+  help: "Time from peer connection creation to a connected WebRTC call",
+  buckets: [1, 2, 5, 10, 20, 30, 60],
+  registers: [register],
+});
 
 module.exports = {
   register,
@@ -47,4 +59,6 @@ module.exports = {
   dependencyReady,
   rateLimited,
   fileStorageTimeToHeaders,
+  callConnectionOutcomes,
+  callConnectionSeconds,
 };

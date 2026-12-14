@@ -18,6 +18,12 @@ test("call session binds signaling to the accepted sockets", async () => {
     async get(key) {
       return values.get(key) ?? null;
     },
+    async set(key, value, options) {
+      assert.equal(options.NX, true);
+      if (values.has(key)) return null;
+      values.set(key, value);
+      return "OK";
+    },
     async eval(_script, { keys, arguments: args }) {
       if (args.length === 3) {
         if (values.has(keys[0]) || values.has(keys[1])) return 0;
@@ -52,6 +58,28 @@ test("call session binds signaling to the accepted sockets", async () => {
       { code: "CALL_FORBIDDEN" },
     );
     await calls.authorizeSignal(session.id, 1, "caller-socket", 2);
+    assert.equal(
+      await calls.recordConnectionOutcome(
+        session.id,
+        1,
+        "caller-socket",
+        "connected",
+      ),
+      true,
+    );
+    assert.equal(
+      await calls.recordConnectionOutcome(
+        session.id,
+        1,
+        "caller-socket",
+        "connected",
+      ),
+      false,
+    );
+    await assert.rejects(
+      calls.recordConnectionOutcome(session.id, 1, "wrong-socket", "failed"),
+      { code: "CALL_FORBIDDEN" },
+    );
     await calls.transition(session.id, 1, "caller-socket", "end");
     await assert.rejects(calls.get(session.id), { code: "CALL_NOT_FOUND" });
   } finally {

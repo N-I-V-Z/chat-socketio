@@ -7,6 +7,7 @@ const RING_SECONDS = 60;
 const ACTIVE_SECONDS = 7200;
 const sessionKey = (id) => `call:session:${id}`;
 const userKey = (id) => `call:user:${id}`;
+const outcomeKey = (id, userId) => `call:outcome:${id}:${userId}`;
 
 function client() {
   const value = redisConnection.getClient();
@@ -145,6 +146,18 @@ async function heartbeat(id, userId, socketId) {
     .exec();
 }
 
+async function recordConnectionOutcome(id, userId, socketId, outcome) {
+  const session = await get(id);
+  const to = session.from === userId ? session.to : session.from;
+  await authorizeSignal(id, userId, socketId, to);
+  return (
+    (await client().set(outcomeKey(id, userId), outcome, {
+      NX: true,
+      EX: ACTIVE_SECONDS,
+    })) === "OK"
+  );
+}
+
 async function endForSocket(socketId, userId) {
   const id = await client().get(userKey(userId));
   if (!id) return null;
@@ -163,5 +176,6 @@ module.exports = {
   transition,
   authorizeSignal,
   heartbeat,
+  recordConnectionOutcome,
   endForSocket,
 };

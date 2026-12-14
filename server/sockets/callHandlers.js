@@ -3,6 +3,7 @@ const calls = require("../services/callSessionService");
 const { userRoom } = require("../utils/chatUtils");
 const metrics = require("../services/metrics");
 const rateLimiter = require("../services/rateLimiter");
+const { createIceServers } = require("../services/callIceService");
 
 const userId = z.union([
   z.number().int().positive().safe(),
@@ -39,7 +40,7 @@ function registerCallHandlers(io, socket) {
         if (
           !(await rateLimiter.allow(
             `socket:${actor}:${name}`,
-            name === "videoCallRequest" ? 10 : 300,
+            ["videoCallRequest", "callIceServers"].includes(name) ? 10 : 300,
             60,
             "socket",
           ))
@@ -115,6 +116,33 @@ function registerCallHandlers(io, socket) {
     z.object({ callId }).strict(),
     async ({ callId: id }) => {
       await calls.heartbeat(id, actor, socket.id);
+    },
+  );
+  handle(
+    "callIceServers",
+    z.object({ callId }).strict(),
+    async ({ callId: id }) => {
+      const session = await calls.get(id);
+      const to = session.from === actor ? session.to : session.from;
+      await calls.authorizeSignal(id, actor, socket.id, to);
+      return { iceServers: createIceServers(actor) };
+    },
+  );
+  handle(
+    "callConnectionOutcome",
+    z
+      .object({
+        callId,
+        outcome: z.enum(["connected", "failed"]),
+        elapsedMs: z.number().int().nonnegative().max(60000),
+      })
+      .strict(),
+    async ({ callId: id, outcome, elapsedMs }) => {
+      if (await calls.recordConnectionOutcome(id, actor, socket.id, outcome)) {
+        metrics.callConnectionOutcomes.inc({ outcome });
+        if (outcome === "connected")
+          metrics.callConnectionSeconds.observe(elapsedMs / 1000);
+      }
     },
   );
   socket.on("disconnect", () => {
