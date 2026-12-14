@@ -319,6 +319,7 @@ const MemoizedMessageItem = memo(
 );
 
 function MessageList({
+  conversationId,
   currentUserId,
   isSearchOpen,
   hasMessages,
@@ -339,9 +340,11 @@ function MessageList({
   busyMessageId,
 }) {
   const shouldReduceMotion = useReducedMotion();
+  const previousConversationIdRef = useRef(conversationId);
   const hasLoadedMessagesRef = useRef(false);
   const latestMessageIdRef = useRef(0);
   const animatingMessageIds = useMemo(() => {
+    if (previousConversationIdRef.current !== conversationId) return new Set();
     if (!hasLoadedMessagesRef.current) return new Set();
     return new Set(
       messageGroups
@@ -353,9 +356,14 @@ function MessageList({
             messageId > latestMessageIdRef.current,
         ),
     );
-  }, [messageGroups]);
+  }, [conversationId, messageGroups]);
 
   useEffect(() => {
+    if (previousConversationIdRef.current !== conversationId) {
+      previousConversationIdRef.current = conversationId;
+      hasLoadedMessagesRef.current = false;
+      latestMessageIdRef.current = 0;
+    }
     const messageIds = messageGroups
       .flatMap((group) => group.messages)
       .map((message) => Number(message.MessageId))
@@ -366,7 +374,7 @@ function MessageList({
       latestMessageIdRef.current,
     );
     hasLoadedMessagesRef.current = true;
-  }, [messageGroups]);
+  }, [conversationId, messageGroups]);
 
   return (
     <div

@@ -92,7 +92,7 @@ class MockIntersectionObserver {
   }
 }
 
-function renderChat(initialEntry = "/chat") {
+function renderChat(initialEntry = "/chat", { strict = false } = {}) {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -106,7 +106,7 @@ function renderChat(initialEntry = "/chat") {
     },
   });
 
-  return render(
+  const content = (
     <QueryClientProvider client={queryClient}>
       <Provider store={store}>
         <MemoryRouter initialEntries={[initialEntry]}>
@@ -115,7 +115,10 @@ function renderChat(initialEntry = "/chat") {
           </ToastProvider>
         </MemoryRouter>
       </Provider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
+  );
+  return render(
+    strict ? <React.StrictMode>{content}</React.StrictMode> : content,
   );
 }
 
@@ -627,6 +630,43 @@ test("closing search keeps message visibility tracking and scroll position", asy
       "/api/v1/conversations/55/read-receipt",
       { upToMessageId: 2 },
     ),
+  );
+});
+
+test("repeated search toggles in StrictMode keep one message scroll area", async () => {
+  renderChat("/chat", { strict: true });
+  fireEvent.click(await screen.findByRole("button", { name: "member" }));
+  await screen.findByText("Tin nhắn của bạn");
+  for (let attempt = 0; attempt < 7; attempt += 1) {
+    fireEvent.click(
+      screen.getByRole("button", { name: "Tìm trong cuộc trò chuyện" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Đóng tìm kiếm tin nhắn" }),
+    );
+    expect(document.querySelectorAll('[role="log"]')).toHaveLength(1);
+  }
+});
+
+test("message scroll area stays mounted when a conversation finishes opening", async () => {
+  const basePut = api.put.getMockImplementation();
+  let resolveConversation;
+  api.put.mockImplementation((path, payload) =>
+    path === "/api/v1/conversations/direct/9"
+      ? new Promise((resolve) => {
+          resolveConversation = resolve;
+        })
+      : basePut(path, payload),
+  );
+  renderChat();
+  fireEvent.click(await screen.findByRole("button", { name: "member" }));
+  const initialLog = screen.getByRole("log", { name: "Tin nhắn với member" });
+  await act(async () => {
+    resolveConversation({ data: { data: { conversationId: 55 } } });
+  });
+  await screen.findByText("Tin nhắn của bạn");
+  expect(screen.getByRole("log", { name: "Tin nhắn với member" })).toBe(
+    initialLog,
   );
 });
 
