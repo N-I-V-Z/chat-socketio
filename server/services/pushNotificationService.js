@@ -62,7 +62,22 @@ function createPushNotificationService({
       0,
     );
     if (unreadCount < 1) return;
-    const payload = JSON.stringify({ type: "unread-summary", unreadCount });
+    const recent = [...summary].sort(
+      (a, b) =>
+        new Date(b.latestMessageAt || 0).getTime() -
+        new Date(a.latestMessageAt || 0).getTime(),
+    );
+    const senderNames = recent
+      .map((item) => item.peerName)
+      .filter((name) => typeof name === "string" && name.trim())
+      .slice(0, 2);
+    const payload = JSON.stringify({
+      type: "unread-summary",
+      unreadCount,
+      senderNames,
+      otherSenderCount: Math.max(0, summary.length - senderNames.length),
+      latestMessageAt: recent[0]?.latestMessageAt || null,
+    });
     for (const subscription of activeSubscriptions) {
       try {
         await webPush.sendNotification(

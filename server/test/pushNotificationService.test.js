@@ -43,7 +43,18 @@ function harness(
         if (statusCode) throw { statusCode };
       },
     },
-    getUnreadSummary: async () => [{ unreadCount: 2 }, { unreadCount: 3 }],
+    getUnreadSummary: async () => [
+      {
+        unreadCount: 2,
+        peerName: "An",
+        latestMessageAt: "2026-12-14T09:00:00.000Z",
+      },
+      {
+        unreadCount: 3,
+        peerName: "Bình",
+        latestMessageAt: "2026-12-14T10:00:00.000Z",
+      },
+    ],
     logger: { warn: () => {} },
     vapid: {
       subject: "mailto:test@example.com",
@@ -54,12 +65,15 @@ function harness(
   return { sender, calls };
 }
 
-test("push sender delivers only a total unread count and a collapse topic", async () => {
+test("push sender delivers the total, sender names and latest time", async () => {
   const { sender, calls } = harness();
   await sender.notifyUser(9);
   assert.deepEqual(calls.sends[0].payload, {
     type: "unread-summary",
     unreadCount: 5,
+    senderNames: ["Bình", "An"],
+    otherSenderCount: 0,
+    latestMessageAt: "2026-12-14T10:00:00.000Z",
   });
   assert.equal(calls.sends[0].options.topic, "chat-unread-summary");
   assert.equal(calls.sends[0].options.timeout, 5000);
