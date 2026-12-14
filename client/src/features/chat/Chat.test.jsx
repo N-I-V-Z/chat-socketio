@@ -1086,6 +1086,10 @@ test("restores a failed message to the original recipient", async () => {
 });
 
 test("stops audio tracks and closes the peer connection on unmount", async () => {
+  mockSocket.emit.mockImplementation((event, _payload, ack) => {
+    if (event === "callIceServers")
+      ack({ ok: true, iceServers: [{ urls: "stun:stun.example.com" }] });
+  });
   const track = { stop: jest.fn() };
   const stream = { getTracks: () => [track] };
   const getUserMedia = jest.fn().mockResolvedValue(stream);
@@ -1113,6 +1117,63 @@ test("stops audio tracks and closes the peer connection on unmount", async () =>
   view.unmount();
   expect(track.stop).toHaveBeenCalledTimes(1);
   expect(connection.close).toHaveBeenCalled();
+});
+
+test("holds an early offer until the callee finishes opening local media", async () => {
+  let resolveMedia;
+  const getUserMedia = jest.fn(
+    () =>
+      new Promise((resolve) => {
+        resolveMedia = resolve;
+      }),
+  );
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia },
+  });
+  const connection = {
+    addTrack: jest.fn(),
+    close: jest.fn(),
+    signalingState: "stable",
+    setRemoteDescription: jest.fn().mockResolvedValue(),
+    createAnswer: jest.fn().mockResolvedValue({ type: "answer", sdp: "v=0" }),
+    setLocalDescription: jest.fn().mockResolvedValue(),
+  };
+  global.RTCPeerConnection = jest.fn(() => connection);
+  global.RTCSessionDescription = jest.fn((value) => value);
+  mockSocket.emit.mockImplementation((event, _payload, ack) => {
+    if (event === "callAccepted") ack({ ok: true });
+    if (event === "callIceServers")
+      ack({ ok: true, iceServers: [{ urls: "stun:stun.example.com" }] });
+  });
+
+  const view = renderChat();
+  const onIncoming = mockSocket.on.mock.calls.find(
+    ([event]) => event === "videoCallRequest",
+  )[1];
+  act(() =>
+    onIncoming({ from: 9, name: "member", video: false, callId: "call-1" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Nghe máy" }));
+  await waitFor(() => expect(getUserMedia).toHaveBeenCalled());
+
+  const onOffer = mockSocket.on.mock.calls.find(
+    ([event]) => event === "offer",
+  )[1];
+  act(() =>
+    onOffer({ callId: "call-1", offer: { type: "offer", sdp: "v=0" } }),
+  );
+  await act(async () => {
+    resolveMedia({ getTracks: () => [{ stop: jest.fn() }] });
+  });
+  await waitFor(() =>
+    expect(connection.setRemoteDescription).toHaveBeenCalled(),
+  );
+  expect(mockSocket.emit).toHaveBeenCalledWith(
+    "answer",
+    expect.objectContaining({ callId: "call-1" }),
+  );
+  view.unmount();
 });
 
 test("shows the unread count beside the matching contact", async () => {
