@@ -1,5 +1,6 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import "@testing-library/jest-dom";
 import { MemoryRouter } from "react-router-dom";
 import SettingsPage from "./SettingsPage";
 import { getFriendCode, updateFriendCode } from "../chat/api";
@@ -85,7 +86,10 @@ test("settings page shows and changes the friend code", async () => {
   fireEvent.change(screen.getByLabelText("Mã bạn bè mới"), {
     target: { value: "NEWCODE123" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Lưu mã mới" }));
+  const saveButton = screen.getByRole("button", { name: "Lưu mã mới" });
+  expect(saveButton).toHaveAttribute("title", "Lưu mã mới");
+  expect(saveButton.querySelector("svg")).toBeTruthy();
+  fireEvent.click(saveButton);
   await waitFor(() =>
     expect(updateFriendCode).toHaveBeenCalledWith("NEWCODE123"),
   );

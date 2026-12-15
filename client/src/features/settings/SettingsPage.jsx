@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellRing, Copy, Settings2, UserRound } from "lucide-react";
+import { BellRing, Copy, Save, Settings2, UserRound } from "lucide-react";
 import { getFriendCode, updateFriendCode } from "../chat/api";
 import {
   disablePushNotifications,
@@ -245,7 +245,7 @@ function SettingsPage() {
                   </div>
                   <form
                     onSubmit={saveFriendCode}
-                    className="mt-4 flex flex-col gap-2 sm:flex-row"
+                    className="mt-4 flex items-center gap-2"
                   >
                     <input
                       aria-label="Mã bạn bè mới"
@@ -257,10 +257,18 @@ function SettingsPage() {
                     />
                     <button
                       type="submit"
+                      aria-label="Lưu mã mới"
+                      title="Lưu mã mới"
                       disabled={codeBusy || !codeDraft.trim()}
-                      className="min-h-11 rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-4 text-sm font-semibold text-cyan-100 transition-colors hover:bg-cyan-300/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50"
+                      className="group/action relative grid size-11 shrink-0 place-items-center rounded-xl border border-cyan-300/30 bg-cyan-300/10 text-cyan-100 transition-colors hover:bg-cyan-300/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50"
                     >
-                      Lưu mã mới
+                      <Save aria-hidden="true" className="size-5" />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute bottom-full right-0 z-10 mb-2 whitespace-nowrap rounded-md border border-white/10 bg-surface px-2 py-1 text-xs font-medium text-ink opacity-0 shadow-float transition-opacity group-hover/action:opacity-100 group-focus-visible/action:opacity-100"
+                      >
+                        Lưu mã mới
+                      </span>
                     </button>
                   </form>
                 </>
