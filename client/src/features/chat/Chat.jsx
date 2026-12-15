@@ -118,11 +118,20 @@ const Chat = () => {
       void queryClient.invalidateQueries({ queryKey: ["chat-users"] });
       void queryClient.invalidateQueries({ queryKey: ["friend-invitations"] });
       void queryClient.invalidateQueries({
-        queryKey: ["friend-notifications"],
+        queryKey: ["notification-history"],
       });
     };
     socket.on("friendshipChanged", refreshFriends);
-    return () => socket.off("friendshipChanged", refreshFriends);
+    const refreshNotifications = () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["notification-history"],
+      });
+    };
+    socket.on("notificationsChanged", refreshNotifications);
+    return () => {
+      socket.off("friendshipChanged", refreshFriends);
+      socket.off("notificationsChanged", refreshNotifications);
+    };
   }, [socket, queryClient]);
   const {
     localVideoRef,

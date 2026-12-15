@@ -36,15 +36,15 @@ export async function listFriendInvitations() {
   return response.data.data;
 }
 
-export async function listFriendNotifications() {
-  const response = await api.get("/api/v1/friends/notifications");
+export async function getNotificationPage({ pageParam = null } = {}) {
+  const response = await api.get("/api/v1/notifications", {
+    params: pageParam ? { beforeId: pageParam } : {},
+  });
   return response.data.data;
 }
 
-export async function markFriendNotificationsRead(invitationIds) {
-  const response = await api.post("/api/v1/friends/notifications/read", {
-    invitationIds,
-  });
+export async function markFriendNotificationsRead() {
+  const response = await api.post("/api/v1/notifications/read");
   return response.data.data;
 }
 

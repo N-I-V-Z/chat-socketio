@@ -65,7 +65,7 @@ function FriendshipsPanel({ mode, userId }) {
       }),
       queryClient.invalidateQueries({ queryKey: ["chat-users"] }),
       queryClient.invalidateQueries({
-        queryKey: ["friend-notifications", userId],
+        queryKey: ["notification-history", userId],
       }),
     ]);
   };

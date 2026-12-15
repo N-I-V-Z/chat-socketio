@@ -1,22 +1,33 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import NotificationBell from "./NotificationBell";
 import {
   getUnreadSummary,
-  listFriendNotifications,
+  getNotificationPage,
   markFriendNotificationsRead,
 } from "../../features/chat/api";
 
 jest.mock("../../features/chat/api", () => ({
   getUnreadSummary: jest.fn(),
-  listFriendNotifications: jest.fn(),
+  getNotificationPage: jest.fn(),
   markFriendNotificationsRead: jest.fn(),
 }));
 
 beforeEach(() => {
-  listFriendNotifications.mockResolvedValue([]);
+  getNotificationPage.mockResolvedValue({
+    items: [],
+    nextCursor: null,
+    hasMore: false,
+    unreadFriendCount: 0,
+  });
   markFriendNotificationsRead.mockResolvedValue({ readCount: 0 });
   getUnreadSummary.mockResolvedValue([
     {
@@ -40,7 +51,7 @@ test("bell includes invitations and acceptances and marks them read on open", as
   getUnreadSummary.mockResolvedValue([]);
   let items = [
     {
-      invitationId: 12,
+      notificationId: 12,
       type: "friend_invitation",
       actorId: 9,
       actorName: "An",
@@ -48,7 +59,7 @@ test("bell includes invitations and acceptances and marks them read on open", as
       readAt: null,
     },
     {
-      invitationId: 13,
+      notificationId: 13,
       type: "friend_accepted",
       actorId: 10,
       actorName: "Bình",
@@ -56,7 +67,12 @@ test("bell includes invitations and acceptances and marks them read on open", as
       readAt: null,
     },
   ];
-  listFriendNotifications.mockImplementation(async () => items);
+  getNotificationPage.mockImplementation(async () => ({
+    items,
+    nextCursor: null,
+    hasMore: false,
+    unreadFriendCount: items.filter((item) => !item.readAt).length,
+  }));
   markFriendNotificationsRead.mockImplementation(async () => {
     items = items.map((item) => ({
       ...item,
@@ -81,22 +97,33 @@ test("bell includes invitations and acceptances and marks them read on open", as
   expect(await screen.findByText(/đã gửi lời mời kết bạn/)).toBeTruthy();
   expect(screen.getByText(/đã đồng ý lời mời kết bạn/)).toBeTruthy();
   await waitFor(() =>
-    expect(markFriendNotificationsRead).toHaveBeenCalledWith([12, 13]),
+    expect(markFriendNotificationsRead).toHaveBeenCalledWith(),
   );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: /Thông báo, 0 chưa đọc/ }),
+    ).toBeTruthy(),
+  );
+  expect(screen.getByText(/đã gửi lời mời kết bạn/)).toBeTruthy();
 });
 
 test("accepted invitation notification opens the new friend's chat", async () => {
   getUnreadSummary.mockResolvedValue([]);
-  listFriendNotifications.mockResolvedValue([
-    {
-      invitationId: 13,
-      type: "friend_accepted",
-      actorId: 10,
-      actorName: "Bình",
-      createdAt: new Date().toISOString(),
-      readAt: new Date().toISOString(),
-    },
-  ]);
+  getNotificationPage.mockResolvedValue({
+    items: [
+      {
+        notificationId: 13,
+        type: "friend_accepted",
+        actorId: 10,
+        actorName: "Bình",
+        createdAt: new Date().toISOString(),
+        readAt: new Date().toISOString(),
+      },
+    ],
+    nextCursor: null,
+    hasMore: false,
+    unreadFriendCount: 0,
+  });
   function LocationLabel() {
     const location = useLocation();
     return <output data-testid="location">{location.search}</output>;
@@ -185,4 +212,77 @@ test("notification panel escapes the sidebar stacking layer", async () => {
   expect(getByTestId("sidebar").contains(panel)).toBe(false);
   fireEvent.pointerDown(panel);
   expect(screen.getByRole("dialog", { name: "Thông báo" })).toBe(panel);
+});
+
+test("scrolling loads older notification history and keeps read messages", async () => {
+  getUnreadSummary.mockResolvedValue([]);
+  const observe = jest.fn();
+  const disconnect = jest.fn();
+  let onIntersection;
+  const originalObserver = global.IntersectionObserver;
+  global.IntersectionObserver = jest.fn((callback) => {
+    onIntersection = callback;
+    return { observe, disconnect };
+  });
+  getNotificationPage.mockImplementation(async ({ pageParam }) =>
+    pageParam
+      ? {
+          items: [
+            {
+              notificationId: 1,
+              type: "message",
+              actorId: 9,
+              actorName: "An",
+              readAt: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          nextCursor: null,
+          hasMore: false,
+          unreadFriendCount: 0,
+        }
+      : {
+          items: [
+            {
+              notificationId: 31,
+              type: "friend_invitation",
+              actorId: 10,
+              actorName: "Bình",
+              readAt: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          nextCursor: 31,
+          hasMore: true,
+          unreadFriendCount: 0,
+        },
+  );
+  try {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <NotificationBell userId={7} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Thông báo/ }));
+    expect(
+      await screen.findByRole("button", {
+        name: /Bình.*đã gửi lời mời kết bạn/,
+      }),
+    ).toBeTruthy();
+    expect(observe).toHaveBeenCalled();
+    act(() => onIntersection([{ isIntersecting: true }]));
+    expect(
+      await screen.findByRole("button", { name: /An.*đã gửi một tin nhắn/ }),
+    ).toBeTruthy();
+    expect(getNotificationPage).toHaveBeenCalledWith(
+      expect.objectContaining({ pageParam: 31 }),
+    );
+  } finally {
+    global.IntersectionObserver = originalObserver;
+  }
 });

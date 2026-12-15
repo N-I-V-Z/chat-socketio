@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Bell, X } from "lucide-react";
 import {
   getUnreadSummary,
-  listFriendNotifications,
+  getNotificationPage,
   markFriendNotificationsRead,
 } from "../../features/chat/api";
 import { queryKeys } from "../api/queryKeys";
@@ -16,22 +20,33 @@ function NotificationBell({ userId }) {
   const queryClient = useQueryClient();
   const wrapperRef = useRef(null);
   const panelRef = useRef(null);
+  const listRef = useRef(null);
+  const loadMoreRef = useRef(null);
+  const markingReadRef = useRef(false);
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const enabled = Number.isSafeInteger(Number(userId)) && Number(userId) > 0;
+  const historyKey = useMemo(
+    () => ["notification-history", Number(userId)],
+    [userId],
+  );
   const unreadQuery = useQuery({
     queryKey: queryKeys.unreadSummary(userId),
     queryFn: getUnreadSummary,
-    enabled: Number.isSafeInteger(Number(userId)) && Number(userId) > 0,
+    enabled,
     refetchInterval: 30_000,
   });
-  const friendQuery = useQuery({
-    queryKey: ["friend-notifications", Number(userId)],
-    queryFn: listFriendNotifications,
-    enabled: Number.isSafeInteger(Number(userId)) && Number(userId) > 0,
+  const historyQuery = useInfiniteQuery({
+    queryKey: historyKey,
+    queryFn: getNotificationPage,
+    initialPageParam: null,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    enabled,
     refetchInterval: 30_000,
   });
-  const friendNotifications = friendQuery.data || [];
-  const unseenFriends = friendNotifications.filter((item) => !item.readAt);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = historyQuery;
+  const history = historyQuery.data?.pages.flatMap((page) => page.items) || [];
+  const unseenFriends = historyQuery.data?.pages[0]?.unreadFriendCount || 0;
   const unread = [...(unreadQuery.data || [])].sort(
     (a, b) =>
       new Date(b.latestMessageAt || 0).getTime() -
@@ -41,34 +56,37 @@ function NotificationBell({ userId }) {
     (sum, item) => sum + Number(item.unreadCount || 0),
     0,
   );
-  const total = unreadMessages + unseenFriends.length;
-  const entries = [
-    ...unread.map((item) => ({
-      kind: "message",
-      item,
-      at: item.latestMessageAt,
-    })),
-    ...friendNotifications.map((item) => ({
-      kind: "friend",
-      item,
-      at: item.createdAt,
-    })),
-  ].sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+  const total = unreadMessages + unseenFriends;
 
   useEffect(() => {
-    if (!open) return;
-    const ids = (friendQuery.data || [])
-      .filter((item) => !item.readAt)
-      .map((item) => item.invitationId);
-    if (!ids.length) return;
-    void markFriendNotificationsRead(ids)
-      .then(() =>
-        queryClient.invalidateQueries({
-          queryKey: ["friend-notifications", Number(userId)],
-        }),
-      )
-      .catch(() => {});
-  }, [open, friendQuery.data, queryClient, userId]);
+    if (!open || !unseenFriends || markingReadRef.current) return;
+    markingReadRef.current = true;
+    void markFriendNotificationsRead()
+      .then(() => queryClient.invalidateQueries({ queryKey: historyKey }))
+      .catch(() => {})
+      .finally(() => {
+        markingReadRef.current = false;
+      });
+  }, [open, unseenFriends, queryClient, historyKey]);
+
+  useEffect(() => {
+    if (
+      !open ||
+      !hasNextPage ||
+      !loadMoreRef.current ||
+      !listRef.current ||
+      typeof IntersectionObserver === "undefined"
+    )
+      return undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && !isFetchingNextPage) void fetchNextPage();
+      },
+      { root: listRef.current, rootMargin: "100px" },
+    );
+    observer.observe(loadMoreRef.current);
+    return () => observer.disconnect();
+  }, [open, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -96,6 +114,15 @@ function NotificationBell({ userId }) {
       document.removeEventListener("pointerdown", handlePointer);
     };
   }, [open]);
+
+  const openItem = (item, isUnread) => {
+    setOpen(false);
+    navigate(
+      item.type === "friend_invitation"
+        ? "/chat?friends=invitations"
+        : `/chat?userId=${Number(isUnread ? item.peerUserId : item.actorId)}`,
+    );
+  };
 
   return (
     <div ref={wrapperRef} className="relative">
@@ -132,8 +159,8 @@ function NotificationBell({ userId }) {
                   {unreadMessages
                     ? `${unreadMessages} tin nhắn chưa đọc`
                     : "Không có tin nhắn chưa đọc"}
-                  {unseenFriends.length > 0 &&
-                    ` · ${unseenFriends.length} thông báo bạn bè mới`}
+                  {unseenFriends > 0 &&
+                    ` · ${unseenFriends} thông báo bạn bè mới`}
                 </p>
               </div>
               <button
@@ -157,12 +184,12 @@ function NotificationBell({ userId }) {
                 </button>
               </p>
             )}
-            {friendQuery.isError && (
+            {historyQuery.isError && (
               <p role="alert" className="mt-3 text-sm text-danger">
-                Không thể tải thông báo bạn bè.{" "}
+                Không thể tải lịch sử thông báo.{" "}
                 <button
                   type="button"
-                  onClick={() => friendQuery.refetch()}
+                  onClick={() => historyQuery.refetch()}
                   className="underline"
                 >
                   Thử lại
@@ -170,40 +197,49 @@ function NotificationBell({ userId }) {
               </p>
             )}
             <ul
+              ref={listRef}
               className="mt-4 max-h-64 space-y-1 overflow-y-auto"
               aria-label="Danh sách thông báo"
             >
-              {entries.map(({ kind, item }) => (
-                <li
-                  key={
-                    kind === "friend"
-                      ? `friend-${item.invitationId}`
-                      : `message-${item.conversationId}`
-                  }
-                >
+              {unread.map((item) => (
+                <li key={`unread-${item.conversationId}`}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setOpen(false);
-                      navigate(
-                        kind === "message"
-                          ? `/chat?userId=${Number(item.peerUserId)}`
-                          : item.type === "friend_invitation"
-                            ? "/chat?friends=invitations"
-                            : `/chat?userId=${Number(item.actorId)}`,
-                      );
-                    }}
+                    onClick={() => openItem(item, true)}
                     className="flex min-h-11 w-full items-center rounded-xl px-3 py-2 text-left text-sm hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
                   >
                     <span className="min-w-0">
                       <span className="block">
-                        {kind === "message" ? (
+                        Bạn có {item.unreadCount} tin nhắn chưa đọc từ{" "}
+                        <strong>
+                          {item.peerName || `Người dùng #${item.peerUserId}`}
+                        </strong>
+                      </span>
+                      {item.latestMessageAt && (
+                        <time
+                          dateTime={item.latestMessageAt}
+                          className="mt-1 block text-xs text-muted"
+                        >
+                          {relativeTime(item.latestMessageAt, now)}
+                        </time>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {history.map((item) => (
+                <li key={`history-${item.notificationId}`}>
+                  <button
+                    type="button"
+                    onClick={() => openItem(item, false)}
+                    className="flex min-h-11 w-full items-center rounded-xl px-3 py-2 text-left text-sm hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                  >
+                    <span className="min-w-0">
+                      <span className="block">
+                        {item.type === "message" ? (
                           <>
-                            Bạn có {item.unreadCount} tin nhắn chưa đọc từ{" "}
-                            <strong>
-                              {item.peerName ||
-                                `Người dùng #${item.peerUserId}`}
-                            </strong>
+                            <strong>{item.actorName}</strong> đã gửi một tin
+                            nhắn.
                           </>
                         ) : item.type === "friend_invitation" ? (
                           <>
@@ -217,30 +253,40 @@ function NotificationBell({ userId }) {
                           </>
                         )}
                       </span>
-                      {(kind === "message"
-                        ? item.latestMessageAt
-                        : item.createdAt) && (
+                      {item.createdAt && (
                         <time
-                          dateTime={
-                            kind === "message"
-                              ? item.latestMessageAt
-                              : item.createdAt
-                          }
+                          dateTime={item.createdAt}
                           className="mt-1 block text-xs text-muted"
                         >
-                          {relativeTime(
-                            kind === "message"
-                              ? item.latestMessageAt
-                              : item.createdAt,
-                            now,
-                          )}
+                          {relativeTime(item.createdAt, now)}
                         </time>
                       )}
                     </span>
                   </button>
                 </li>
               ))}
+              {hasNextPage && (
+                <li
+                  ref={loadMoreRef}
+                  className="py-2 text-center text-sm text-muted"
+                >
+                  <button
+                    type="button"
+                    onClick={() => fetchNextPage()}
+                    disabled={isFetchingNextPage}
+                    className="underline disabled:opacity-50"
+                  >
+                    {isFetchingNextPage ? "Đang tải..." : "Tải thêm thông báo"}
+                  </button>
+                </li>
+              )}
             </ul>
+            {!unread.length &&
+              !history.length &&
+              !historyQuery.isLoading &&
+              !historyQuery.isError && (
+                <p className="mt-4 text-sm text-muted">Chưa có thông báo.</p>
+              )}
           </section>,
           document.body,
         )}

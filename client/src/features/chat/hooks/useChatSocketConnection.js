@@ -34,6 +34,9 @@ function useChatSocketConnection({
         queryKey: queryKeys.unreadSummary(currentUserId),
       });
       queryClient.invalidateQueries({
+        queryKey: ["notification-history", currentUserId],
+      });
+      queryClient.invalidateQueries({
         queryKey: queryKeys.chatUsers(currentUserId),
       });
       if (hadConnection) {
