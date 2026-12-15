@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-12-resumable-storage-upload-design.md` (giao thức upstream: `.agents/skills/file-storage-platform/SKILL.md`)
 
+**Nghiệm thu vận hành (2026-12-15):** Người dùng xác nhận phần kiểm tra upload file lớn qua ingress, mất mạng và khởi động lại server đã ổn. Các ô checklist bên dưới là các bước của kế hoạch gốc, không phản ánh trạng thái triển khai hiện tại.
+
 ## Global Constraints
 
 - One-shot file ≤`31457280` byte; gateway public tối đa `33554432` byte/request. Storage session nhận tổng 1–`536870912` byte, hết hạn 24 giờ nếu chưa bắt đầu complete.
