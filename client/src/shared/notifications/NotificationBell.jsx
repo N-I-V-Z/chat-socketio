@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Bell, X } from "lucide-react";
-import { getUnreadSummary } from "../../features/chat/api";
+import {
+  getUnreadSummary,
+  listFriendNotifications,
+  markFriendNotificationsRead,
+} from "../../features/chat/api";
 import { queryKeys } from "../api/queryKeys";
 import { relativeTime } from "./relativeTime";
 
 function NotificationBell({ userId }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const wrapperRef = useRef(null);
   const panelRef = useRef(null);
   const [open, setOpen] = useState(false);
@@ -19,15 +24,51 @@ function NotificationBell({ userId }) {
     enabled: Number.isSafeInteger(Number(userId)) && Number(userId) > 0,
     refetchInterval: 30_000,
   });
+  const friendQuery = useQuery({
+    queryKey: ["friend-notifications", Number(userId)],
+    queryFn: listFriendNotifications,
+    enabled: Number.isSafeInteger(Number(userId)) && Number(userId) > 0,
+    refetchInterval: 30_000,
+  });
+  const friendNotifications = friendQuery.data || [];
+  const unseenFriends = friendNotifications.filter((item) => !item.readAt);
   const unread = [...(unreadQuery.data || [])].sort(
     (a, b) =>
       new Date(b.latestMessageAt || 0).getTime() -
       new Date(a.latestMessageAt || 0).getTime(),
   );
-  const total = unread.reduce(
+  const unreadMessages = unread.reduce(
     (sum, item) => sum + Number(item.unreadCount || 0),
     0,
   );
+  const total = unreadMessages + unseenFriends.length;
+  const entries = [
+    ...unread.map((item) => ({
+      kind: "message",
+      item,
+      at: item.latestMessageAt,
+    })),
+    ...friendNotifications.map((item) => ({
+      kind: "friend",
+      item,
+      at: item.createdAt,
+    })),
+  ].sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+
+  useEffect(() => {
+    if (!open) return;
+    const ids = (friendQuery.data || [])
+      .filter((item) => !item.readAt)
+      .map((item) => item.invitationId);
+    if (!ids.length) return;
+    void markFriendNotificationsRead(ids)
+      .then(() =>
+        queryClient.invalidateQueries({
+          queryKey: ["friend-notifications", Number(userId)],
+        }),
+      )
+      .catch(() => {});
+  }, [open, friendQuery.data, queryClient, userId]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -60,7 +101,7 @@ function NotificationBell({ userId }) {
     <div ref={wrapperRef} className="relative">
       <button
         type="button"
-        aria-label={`Thông báo, ${total} tin nhắn chưa đọc`}
+        aria-label={`Thông báo, ${total} chưa đọc`}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen((value) => !value)}
@@ -88,9 +129,11 @@ function NotificationBell({ userId }) {
               <div>
                 <h2 className="font-bold">Thông báo</h2>
                 <p className="mt-1 text-sm text-muted">
-                  {total
-                    ? `${total} tin nhắn chưa đọc`
+                  {unreadMessages
+                    ? `${unreadMessages} tin nhắn chưa đọc`
                     : "Không có tin nhắn chưa đọc"}
+                  {unseenFriends.length > 0 &&
+                    ` · ${unseenFriends.length} thông báo bạn bè mới`}
                 </p>
               </div>
               <button
@@ -114,33 +157,83 @@ function NotificationBell({ userId }) {
                 </button>
               </p>
             )}
+            {friendQuery.isError && (
+              <p role="alert" className="mt-3 text-sm text-danger">
+                Không thể tải thông báo bạn bè.{" "}
+                <button
+                  type="button"
+                  onClick={() => friendQuery.refetch()}
+                  className="underline"
+                >
+                  Thử lại
+                </button>
+              </p>
+            )}
             <ul
               className="mt-4 max-h-64 space-y-1 overflow-y-auto"
-              aria-label="Hội thoại chưa đọc"
+              aria-label="Danh sách thông báo"
             >
-              {unread.map((item) => (
-                <li key={item.conversationId}>
+              {entries.map(({ kind, item }) => (
+                <li
+                  key={
+                    kind === "friend"
+                      ? `friend-${item.invitationId}`
+                      : `message-${item.conversationId}`
+                  }
+                >
                   <button
                     type="button"
                     onClick={() => {
                       setOpen(false);
-                      navigate(`/chat?userId=${Number(item.peerUserId)}`);
+                      navigate(
+                        kind === "message"
+                          ? `/chat?userId=${Number(item.peerUserId)}`
+                          : item.type === "friend_invitation"
+                            ? "/chat?friends=invitations"
+                            : `/chat?userId=${Number(item.actorId)}`,
+                      );
                     }}
-                    className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                    className="flex min-h-11 w-full items-center rounded-xl px-3 py-2 text-left text-sm hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
                   >
                     <span className="min-w-0">
                       <span className="block">
-                        Bạn có {item.unreadCount} tin nhắn chưa đọc từ{" "}
-                        <strong>
-                          {item.peerName || `Người dùng #${item.peerUserId}`}
-                        </strong>
+                        {kind === "message" ? (
+                          <>
+                            Bạn có {item.unreadCount} tin nhắn chưa đọc từ{" "}
+                            <strong>
+                              {item.peerName ||
+                                `Người dùng #${item.peerUserId}`}
+                            </strong>
+                          </>
+                        ) : item.type === "friend_invitation" ? (
+                          <>
+                            <strong>{item.actorName}</strong> đã gửi lời mời kết
+                            bạn.
+                          </>
+                        ) : (
+                          <>
+                            <strong>{item.actorName}</strong> đã đồng ý lời mời
+                            kết bạn.
+                          </>
+                        )}
                       </span>
-                      {item.latestMessageAt && (
+                      {(kind === "message"
+                        ? item.latestMessageAt
+                        : item.createdAt) && (
                         <time
-                          dateTime={item.latestMessageAt}
+                          dateTime={
+                            kind === "message"
+                              ? item.latestMessageAt
+                              : item.createdAt
+                          }
                           className="mt-1 block text-xs text-muted"
                         >
-                          {relativeTime(item.latestMessageAt, now)}
+                          {relativeTime(
+                            kind === "message"
+                              ? item.latestMessageAt
+                              : item.createdAt,
+                            now,
+                          )}
                         </time>
                       )}
                     </span>

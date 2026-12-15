@@ -1,4 +1,5 @@
-import { memo, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { Camera, Search, UserPlus } from "lucide-react";
 import { useDispatch } from "react-redux";
@@ -28,7 +29,14 @@ function ChatSidebar({
   const [search, setSearch] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
-  const [mode, setMode] = useState("contacts");
+  const [searchParams] = useSearchParams();
+  const inviteRoute = searchParams.get("friends") === "invitations";
+  const peerRoute = searchParams.has("userId");
+  const [mode, setMode] = useState(inviteRoute ? "invitations" : "contacts");
+  useEffect(() => {
+    if (inviteRoute) setMode("invitations");
+    else if (peerRoute) setMode("contacts");
+  }, [inviteRoute, peerRoute]);
   const fileInputRef = useRef(null);
   const dispatch = useDispatch();
   const queryClient = useQueryClient();

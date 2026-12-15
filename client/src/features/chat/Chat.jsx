@@ -117,6 +117,9 @@ const Chat = () => {
     const refreshFriends = () => {
       void queryClient.invalidateQueries({ queryKey: ["chat-users"] });
       void queryClient.invalidateQueries({ queryKey: ["friend-invitations"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["friend-notifications"],
+      });
     };
     socket.on("friendshipChanged", refreshFriends);
     return () => socket.off("friendshipChanged", refreshFriends);

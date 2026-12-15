@@ -36,6 +36,18 @@ export async function listFriendInvitations() {
   return response.data.data;
 }
 
+export async function listFriendNotifications() {
+  const response = await api.get("/api/v1/friends/notifications");
+  return response.data.data;
+}
+
+export async function markFriendNotificationsRead(invitationIds) {
+  const response = await api.post("/api/v1/friends/notifications/read", {
+    invitationIds,
+  });
+  return response.data.data;
+}
+
 export async function sendFriendInvitation(friendCode) {
   const response = await api.post("/api/v1/friends/invitations", {
     friendCode,

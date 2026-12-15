@@ -8,6 +8,12 @@ router.get("/me", controller.me);
 router.patch("/me/code", requireTrustedOrigin, controller.setCode);
 router.get("/lookup", controller.lookup);
 router.get("/invitations", controller.list);
+router.get("/notifications", controller.notifications);
+router.post(
+  "/notifications/read",
+  requireTrustedOrigin,
+  controller.markNotificationsRead,
+);
 router.post("/invitations", requireTrustedOrigin, controller.send);
 router.post(
   "/invitations/:invitationId/accept",

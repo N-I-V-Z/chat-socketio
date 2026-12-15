@@ -218,7 +218,7 @@ async function transition(userId, invitationId, action) {
     throw httpError(404, "INVITATION_NOT_FOUND", "Invitation not found");
   if (action === "accept") {
     const [count] = await db.Friendship.update(
-      { status: "accepted" },
+      { status: "accepted", acceptedAt: new Date() },
       { where },
     );
     if (!count)
@@ -238,6 +238,94 @@ async function transition(userId, invitationId, action) {
   };
 }
 
+async function listNotifications(userId) {
+  const rows = await db.Friendship.findAll({
+    where: {
+      [Op.or]: [
+        { recipientId: userId, status: "pending" },
+        {
+          requesterId: userId,
+          status: "accepted",
+          acceptedAt: { [Op.ne]: null },
+        },
+      ],
+    },
+    order: [["updatedAt", "DESC"]],
+    limit: 30,
+  });
+  const actorIds = [
+    ...new Set(
+      rows.map((row) =>
+        row.status === "pending"
+          ? Number(row.requesterId)
+          : Number(row.recipientId),
+      ),
+    ),
+  ];
+  const actors = actorIds.length
+    ? await db.Users.findAll({
+        where: { userId: actorIds },
+        attributes: ["userId", "userName"],
+      })
+    : [];
+  const names = new Map(
+    actors.map((actor) => [Number(actor.userId), actor.userName]),
+  );
+  return rows.map((row) => {
+    const invitation = row.status === "pending";
+    const actorId = invitation
+      ? Number(row.requesterId)
+      : Number(row.recipientId);
+    return {
+      invitationId: Number(row.friendshipId),
+      type: invitation ? "friend_invitation" : "friend_accepted",
+      actorId,
+      actorName: names.get(actorId) || `Người dùng #${actorId}`,
+      createdAt: invitation ? row.createdAt : row.acceptedAt,
+      readAt: invitation ? row.invitationReadAt : row.acceptanceReadAt,
+    };
+  });
+}
+
+async function markNotificationsRead(userId, invitationIds) {
+  if (
+    !Array.isArray(invitationIds) ||
+    invitationIds.length > 30 ||
+    invitationIds.some(
+      (id) => !Number.isSafeInteger(Number(id)) || Number(id) < 1,
+    )
+  )
+    throw httpError(400, "INVALID_NOTIFICATIONS", "Invalid notification IDs");
+  const ids = [...new Set(invitationIds.map(Number))];
+  if (!ids.length) return { readCount: 0 };
+  const now = new Date();
+  const [invitationCount] = await db.Friendship.update(
+    { invitationReadAt: now },
+    {
+      silent: true,
+      where: {
+        friendshipId: { [Op.in]: ids },
+        recipientId: userId,
+        status: "pending",
+        invitationReadAt: null,
+      },
+    },
+  );
+  const [acceptanceCount] = await db.Friendship.update(
+    { acceptanceReadAt: now },
+    {
+      silent: true,
+      where: {
+        friendshipId: { [Op.in]: ids },
+        requesterId: userId,
+        status: "accepted",
+        acceptanceReadAt: null,
+      },
+    },
+  );
+  return { readCount: invitationCount + acceptanceCount };
+}
+
 module.exports = {
   normalizeCode,
   generateCode,
@@ -250,4 +338,6 @@ module.exports = {
   list,
   send,
   transition,
+  listNotifications,
+  markNotificationsRead,
 };

@@ -45,6 +45,17 @@ const lookup = asyncHandler(async (req, res) => {
 const list = asyncHandler(async (req, res) => {
   success(res, await friendships.list(req.auth.userId));
 });
+const notifications = asyncHandler(async (req, res) => {
+  success(res, await friendships.listNotifications(req.auth.userId));
+});
+const markNotificationsRead = asyncHandler(async (req, res) => {
+  const result = await friendships.markNotificationsRead(
+    req.auth.userId,
+    req.body?.invitationIds,
+  );
+  emit(req, [req.auth.userId]);
+  success(res, result);
+});
 const send = asyncHandler(async (req, res) => {
   await limit(req.auth.userId, "send", 10);
   const result = await friendships.send(req.auth.userId, req.body?.friendCode);
@@ -86,6 +97,8 @@ module.exports = {
   setCode,
   lookup,
   list,
+  notifications,
+  markNotificationsRead,
   send,
   accept: action("accept"),
   reject: action("reject"),
