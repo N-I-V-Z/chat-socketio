@@ -6,6 +6,7 @@ const presenceService = require("./presenceService");
 const logger = require("./logger");
 const fileStorageService = require("./fileStorageService");
 const httpError = require("../utils/httpError");
+const friendshipService = require("./friendshipService");
 
 const userService = {
   getUserByUserId: async (userId) => {
@@ -13,14 +14,8 @@ const userService = {
     return user ? serializeUser(user) : null;
   },
   getAll: async (userId) => {
-    const users = await cacheService.getOrLoad(USER_DIRECTORY_KEY, 60, () =>
-      db.Users.findAll({
-        attributes: ["userId", "userName", "avatarFileId"],
-      }),
-    );
-    const visibleUsers = users.filter(
-      (user) => Number(user.userId) !== Number(userId),
-    );
+    const { friends } = await friendshipService.list(userId);
+    const visibleUsers = friends;
     let onlineUserIds = new Set();
     try {
       onlineUserIds = await presenceService.getOnlineUserIds(

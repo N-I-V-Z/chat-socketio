@@ -1,0 +1,107 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const db = require("../models");
+const friendships = require("../services/friendshipService");
+
+test("friend codes normalize consistently and reject invalid input", () => {
+  assert.equal(friendships.normalizeCode("  a1b2-c3d4  "), "A1B2-C3D4");
+  assert.throws(() => friendships.normalizeCode("a b"), {
+    code: "INVALID_FRIEND_CODE",
+  });
+  assert.throws(() => friendships.normalizeCode(""), {
+    code: "INVALID_FRIEND_CODE",
+  });
+});
+
+test("conversation access requires an accepted friendship, including old conversations", async () => {
+  const original = db.Friendship?.findOne;
+  const participants = db.ConversationParticipant.findAll;
+  try {
+    db.ConversationParticipant.findAll = async () => [
+      { userId: 7 },
+      { userId: 9 },
+    ];
+    db.Friendship.findOne = async () => null;
+    await assert.rejects(friendships.requireConversationFriendship(44, 7), {
+      code: "CONVERSATION_NOT_FOUND",
+    });
+    db.Friendship.findOne = async () => ({ status: "accepted" });
+    await friendships.requireConversationFriendship(44, 7);
+  } finally {
+    db.ConversationParticipant.findAll = participants;
+    if (db.Friendship) db.Friendship.findOne = original;
+  }
+});
+
+test("a pending invitation can only be accepted by its recipient", async () => {
+  const update = db.Friendship.update;
+  const findOne = db.Friendship.findOne;
+  try {
+    db.Friendship.update = async (_values, { where }) => {
+      assert.equal(where.recipientId, 9);
+      assert.equal(where.status, "pending");
+      return [where.recipientId === 9 ? 1 : 0];
+    };
+    db.Friendship.findOne = async () => ({ requesterId: 7, recipientId: 9 });
+    assert.deepEqual(await friendships.transition(9, 12, "accept"), {
+      invitationId: 12,
+      status: "accepted",
+      otherUserId: 7,
+    });
+  } finally {
+    db.Friendship.update = update;
+    db.Friendship.findOne = findOne;
+  }
+});
+
+test("sending an invitation is blocked when the pair already exists", async () => {
+  const findUser = db.Users.findOne;
+  const findFriendship = db.Friendship.findOne;
+  const createFriendship = db.Friendship.create;
+  try {
+    db.Users.findOne = async () => ({ userId: 9 });
+    db.Friendship.findOne = async () => ({ status: "pending", recipientId: 7 });
+    db.Friendship.create = async () =>
+      assert.fail("must not create duplicate invitation");
+    await assert.rejects(friendships.send(7, "AN1234"), {
+      code: "INVITATION_RECEIVED",
+    });
+  } finally {
+    db.Users.findOne = findUser;
+    db.Friendship.findOne = findFriendship;
+    db.Friendship.create = createFriendship;
+  }
+});
+
+test("only the requester can cancel a pending invitation", async () => {
+  const findOne = db.Friendship.findOne;
+  const destroy = db.Friendship.destroy;
+  try {
+    db.Friendship.findOne = async ({ where }) => {
+      assert.equal(where.requesterId, 7);
+      return null;
+    };
+    db.Friendship.destroy = async () =>
+      assert.fail("must not delete an unauthorized invitation");
+    await assert.rejects(friendships.transition(7, 12, "cancel"), {
+      code: "INVITATION_NOT_FOUND",
+    });
+  } finally {
+    db.Friendship.findOne = findOne;
+    db.Friendship.destroy = destroy;
+  }
+});
+
+test("duplicate friend codes return a conflict", async () => {
+  const update = db.Users.update;
+  try {
+    db.Users.update = async () => {
+      throw { name: "SequelizeUniqueConstraintError" };
+    };
+    await assert.rejects(friendships.updateCode(7, "TAKENCODE"), {
+      code: "FRIEND_CODE_TAKEN",
+    });
+  } finally {
+    db.Users.update = update;
+  }
+});
