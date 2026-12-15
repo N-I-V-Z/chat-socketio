@@ -3,6 +3,7 @@ const test = require("node:test");
 const db = require("../models");
 const redisConnection = require("../services/redisConnection");
 const calls = require("../services/callSessionService");
+db.Friendship.findOne = async () => ({ friendshipId: 1, status: "accepted" });
 
 test("call session binds signaling to the accepted sockets", async () => {
   const original = {

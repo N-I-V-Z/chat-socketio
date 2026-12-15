@@ -10,6 +10,7 @@ const { Op } = require("sequelize");
 const jwt = require("jsonwebtoken");
 const db = require("../models");
 const httpError = require("../utils/httpError");
+const friendshipService = require("./friendshipService");
 const logger = require("./logger");
 const metrics = require("./metrics");
 const videoFaststart = require("./videoFaststart");
@@ -112,6 +113,7 @@ function storageConfig() {
 }
 
 async function requireParticipant(conversationId, userId) {
+  await friendshipService.requireConversationFriendship(conversationId, userId);
   const row = await db.ConversationParticipant.findOne({
     where: { conversationId, userId },
     attributes: ["userId"],

@@ -113,3 +113,14 @@ test("push sender removes expired endpoints without failing the chat event", asy
   await sender.notifyUser(9);
   assert.deepEqual(calls.deleted, [{ userId: 9, endpointHash: "hash" }]);
 });
+
+test("friend invitation push includes the sender and does not read message summaries", async () => {
+  const { sender, calls } = harness();
+  await sender.notifyFriendship(9, "invitation", "An");
+  assert.deepEqual(calls.sends[0].payload, {
+    type: "friendship",
+    kind: "invitation",
+    actorName: "An",
+  });
+  assert.equal(calls.sends[0].options.topic, "friendship-invitation");
+});

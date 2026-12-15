@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const db = require("../models");
 const conversationService = require("../services/conversationService");
+db.Friendship.findOne = async () => ({ friendshipId: 1, status: "accepted" });
 
 function replace(target, key, value) {
   const original = target[key];

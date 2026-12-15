@@ -1,6 +1,7 @@
 const db = require("../models");
 const httpError = require("../utils/httpError");
 const { parseUserId: baseParseUserId } = require("../utils/chatUtils"); //[cite: 7]
+const friendshipService = require("./friendshipService");
 
 function parseUserId(value) {
   return baseParseUserId(value, httpError);
@@ -21,6 +22,7 @@ async function getOrCreateDirectConversation(
 ) {
   const first = parseUserId(firstUserId);
   const second = parseUserId(secondUserId);
+  await friendshipService.requireFriend(first, second, transaction);
 
   if (!transaction) {
     return db.sequelize.transaction((activeTransaction) =>

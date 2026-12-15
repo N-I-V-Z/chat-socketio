@@ -8,6 +8,11 @@ const db = require("../models");
 const service = require("../services/messageAttachmentService");
 const videoFaststart = require("../services/videoFaststart");
 const logger = require("../services/logger");
+db.ConversationParticipant.findAll = async (options) =>
+  options.where.conversationId === 1
+    ? [{ userId: 1 }, { userId: 2 }]
+    : [{ userId: 7 }, { userId: 9 }];
+db.Friendship.findOne = async () => ({ friendshipId: 1, status: "accepted" });
 
 function replace(target, key, value) {
   const original = target[key];

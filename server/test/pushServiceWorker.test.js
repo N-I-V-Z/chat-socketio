@@ -89,3 +89,19 @@ test("service worker summarizes multiple senders in one notification", async () 
     "Bạn có 8 tin nhắn chưa đọc từ An, Bình và 1 người khác.",
   );
 });
+
+test("service worker shows a friend invitation when the chat tab is hidden", async () => {
+  const { handlers, notices } = worker([]);
+  let pending;
+  handlers.get("push")({
+    data: {
+      json: () => ({ type: "friendship", kind: "invitation", actorName: "An" }),
+    },
+    waitUntil: (promise) => {
+      pending = promise;
+    },
+  });
+  await pending;
+  assert.equal(notices[0].title, "Lời mời kết bạn");
+  assert.equal(notices[0].options.body, "An đã gửi lời mời kết bạn.");
+});

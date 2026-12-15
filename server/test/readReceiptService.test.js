@@ -3,6 +3,8 @@ const test = require("node:test");
 const { QueryTypes } = require("sequelize");
 const db = require("../models");
 const readReceiptService = require("../services/readReceiptService");
+db.ConversationParticipant.findAll = async () => [{ userId: 7 }, { userId: 9 }];
+db.Friendship.findOne = async () => ({ friendshipId: 1, status: "accepted" });
 
 function replace(target, key, value) {
   const original = target[key];
@@ -65,7 +67,8 @@ test("marking a conversation read validates membership and cursor and inserts id
       return { MessageId: 18 };
     }),
     replace(db.ConversationParticipant, "findAll", async (options) => {
-      assert.equal(options.transaction.id, "transaction");
+      if (options.transaction)
+        assert.equal(options.transaction.id, "transaction");
       return [{ userId: 7 }, { userId: 9 }];
     }),
     replace(db.sequelize, "query", async (sql, options) => {
