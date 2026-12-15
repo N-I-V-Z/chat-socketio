@@ -245,32 +245,34 @@ beforeEach(() => {
             }
           : path === "/api/v1/users"
             ? [{ userId: 9, userName: "member" }]
-            : path === "/api/v1/conversations/55/attachment-uploads"
-              ? []
-              : path === "/api/v1/conversations/unread-summary"
+            : path === "/api/v1/friends/invitations"
+              ? { friends: [], sent: [], received: [] }
+              : path === "/api/v1/conversations/55/attachment-uploads"
                 ? []
-                : {
-                    items: [
-                      {
-                        MessageId: 1,
-                        ConversationId: 55,
-                        SenderId: 7,
-                        MessageText: serverMessageText,
-                        deletedAt: serverDeletedAt,
-                        revision: serverRevision,
-                        readReceipts: [],
-                      },
-                      {
-                        MessageId: 2,
-                        ConversationId: 55,
-                        SenderId: 9,
-                        MessageText: "Tin nhắn của bạn",
-                        readReceipts: [],
-                      },
-                    ],
-                    hasMore: false,
-                    nextCursor: null,
-                  },
+                : path === "/api/v1/conversations/unread-summary"
+                  ? []
+                  : {
+                      items: [
+                        {
+                          MessageId: 1,
+                          ConversationId: 55,
+                          SenderId: 7,
+                          MessageText: serverMessageText,
+                          deletedAt: serverDeletedAt,
+                          revision: serverRevision,
+                          readReceipts: [],
+                        },
+                        {
+                          MessageId: 2,
+                          ConversationId: 55,
+                          SenderId: 9,
+                          MessageText: "Tin nhắn của bạn",
+                          readReceipts: [],
+                        },
+                      ],
+                      hasMore: false,
+                      nextCursor: null,
+                    },
       },
     }),
   );
@@ -287,6 +289,18 @@ test("opens the contact selected from the notification bell", async () => {
   await waitFor(() =>
     expect(api.put).toHaveBeenCalledWith("/api/v1/conversations/direct/9"),
   );
+});
+
+test("opens friend invitations from a notification link", async () => {
+  renderChat("/chat?friends=invitations");
+  expect(
+    await screen.findByRole("heading", { name: "Đã nhận (0)" }),
+  ).toBeTruthy();
+  expect(
+    screen
+      .getByRole("button", { name: "Lời mời kết bạn" })
+      .getAttribute("aria-current"),
+  ).toBe("page");
 });
 
 test("keeps sent and received messages on their respective sides", async () => {

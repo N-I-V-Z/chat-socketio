@@ -6,6 +6,8 @@ const adminRouter = require("./adminRouter");
 const attachmentRouter = require("./attachmentRouter");
 const attachmentUploadRouter = require("./attachmentUploadRouter");
 const pushSubscriptionRouter = require("./pushSubscriptionRouter");
+const friendshipRouter = require("./friendshipRouter");
+const notificationRouter = require("./notificationRouter");
 const { success } = require("../utils/apiResponse");
 const initRouters = (app) => {
   app.use("/api/v1/auth", authRouter);
@@ -15,6 +17,8 @@ const initRouters = (app) => {
   app.use("/api/v1/attachments", attachmentRouter);
   app.use("/api/v1/attachment-uploads", attachmentUploadRouter);
   app.use("/api/v1/push-subscriptions", pushSubscriptionRouter);
+  app.use("/api/v1/friends", friendshipRouter);
+  app.use("/api/v1/notifications", notificationRouter);
   app.use("/api/v1/admin", adminRouter);
 
   app.get("/", (req, res) => {

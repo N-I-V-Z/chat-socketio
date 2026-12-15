@@ -8,6 +8,8 @@ const conversationService = require("./conversationService");
 const { conversationKey, conversationPageKey } = require("./cacheKeys");
 const httpError = require("../utils/httpError");
 const attachmentService = require("./messageAttachmentService");
+const friendshipService = require("./friendshipService");
+const notificationService = require("./notificationService");
 
 const MESSAGE_HISTORY_TTL_SECONDS = 30;
 const MESSAGE_PAGE_SIZE = 30;
@@ -168,6 +170,11 @@ async function sendMessageInTransaction({
         resolvedReceiverId =
           participantIds.find((userId) => userId !== Number(senderId)) ??
           Number(senderId);
+        await friendshipService.requireFriend(
+          senderId,
+          resolvedReceiverId,
+          transaction,
+        );
       }
 
       if (attachmentIds.length) {
@@ -215,6 +222,13 @@ async function sendMessageInTransaction({
           ...(clientMessageId ? { clientMessageId } : {}),
         },
         { transaction },
+      );
+      await notificationService.recordMessage(
+        resolvedReceiverId,
+        senderId,
+        savedMessage.MessageId,
+        resolvedConversationId,
+        transaction,
       );
       for (const [position, attachmentId] of attachmentIds.entries()) {
         const [updated] = await db.MessageAttachment.update(
@@ -317,6 +331,7 @@ async function getMessagePage(
   beforeMessageId = null,
   afterMessageId = null,
 ) {
+  await friendshipService.requireConversationFriendship(conversationId, userId);
   const membership = await db.ConversationParticipant.findOne({
     attributes: ["conversationId"],
     where: { conversationId, userId },
@@ -490,6 +505,7 @@ async function searchMessages(
   query,
   beforeMessageId = null,
 ) {
+  await friendshipService.requireConversationFriendship(conversationId, userId);
   const membership = await db.ConversationParticipant.findOne({
     attributes: ["conversationId"],
     where: { conversationId, userId },
@@ -523,6 +539,7 @@ async function searchMessages(
 }
 
 async function mutateMessage(userId, conversationId, messageId, text) {
+  await friendshipService.requireConversationFriendship(conversationId, userId);
   const result = await db.sequelize.transaction(async (transaction) => {
     const membership = await db.ConversationParticipant.findOne({
       where: { conversationId, userId },

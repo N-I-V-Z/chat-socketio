@@ -14,6 +14,61 @@ export async function listChatUsers() {
   return response.data.data;
 }
 
+export async function getFriendCode() {
+  const response = await api.get("/api/v1/friends/me");
+  return response.data.data.friendCode;
+}
+
+export async function updateFriendCode(friendCode) {
+  const response = await api.patch("/api/v1/friends/me/code", { friendCode });
+  return response.data.data.friendCode;
+}
+
+export async function lookupFriend(code) {
+  const response = await api.get("/api/v1/friends/lookup", {
+    params: { code },
+  });
+  return response.data.data;
+}
+
+export async function listFriendInvitations() {
+  const response = await api.get("/api/v1/friends/invitations");
+  return response.data.data;
+}
+
+export async function getNotificationPage({ pageParam = null } = {}) {
+  const response = await api.get("/api/v1/notifications", {
+    params: pageParam ? { beforeId: pageParam } : {},
+  });
+  return response.data.data;
+}
+
+export async function markFriendNotificationsRead() {
+  const response = await api.post("/api/v1/notifications/read");
+  return response.data.data;
+}
+
+export async function sendFriendInvitation(friendCode) {
+  const response = await api.post("/api/v1/friends/invitations", {
+    friendCode,
+  });
+  return response.data.data;
+}
+
+export async function actOnFriendInvitation(invitationId, action) {
+  const path = `/api/v1/friends/invitations/${invitationId}`;
+  const response =
+    action === "cancel"
+      ? await api.delete(path)
+      : await api.post(`${path}/${action}`);
+  return response.data.data;
+}
+
+export async function removeFriendship(friendshipId) {
+  const response = await api.delete(`/api/v1/friends/${friendshipId}`);
+  return response.data.data;
+}
+
 export async function uploadAvatar(file) {
   const response = await api.put("/api/v1/users/me/avatar", file, {
     headers: { "Content-Type": file.type },

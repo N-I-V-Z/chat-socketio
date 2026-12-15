@@ -1,15 +1,34 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import NotificationBell from "./NotificationBell";
-import { getUnreadSummary } from "../../features/chat/api";
+import {
+  getUnreadSummary,
+  getNotificationPage,
+  markFriendNotificationsRead,
+} from "../../features/chat/api";
 
 jest.mock("../../features/chat/api", () => ({
   getUnreadSummary: jest.fn(),
+  getNotificationPage: jest.fn(),
+  markFriendNotificationsRead: jest.fn(),
 }));
 
 beforeEach(() => {
+  getNotificationPage.mockResolvedValue({
+    items: [],
+    nextCursor: null,
+    hasMore: false,
+    unreadFriendCount: 0,
+  });
+  markFriendNotificationsRead.mockResolvedValue({ readCount: 0 });
   getUnreadSummary.mockResolvedValue([
     {
       peerUserId: 9,
@@ -26,6 +45,107 @@ beforeEach(() => {
       latestMessageAt: new Date(Date.now() - 120_000).toISOString(),
     },
   ]);
+});
+
+test("bell includes invitations and acceptances and marks them read on open", async () => {
+  getUnreadSummary.mockResolvedValue([]);
+  let items = [
+    {
+      notificationId: 12,
+      type: "friend_invitation",
+      actorId: 9,
+      actorName: "An",
+      createdAt: new Date(Date.now() - 60_000).toISOString(),
+      readAt: null,
+    },
+    {
+      notificationId: 13,
+      type: "friend_accepted",
+      actorId: 10,
+      actorName: "Bình",
+      createdAt: new Date(Date.now() - 120_000).toISOString(),
+      readAt: null,
+    },
+  ];
+  getNotificationPage.mockImplementation(async () => ({
+    items,
+    nextCursor: null,
+    hasMore: false,
+    unreadFriendCount: items.filter((item) => !item.readAt).length,
+  }));
+  markFriendNotificationsRead.mockImplementation(async () => {
+    items = items.map((item) => ({
+      ...item,
+      readAt: new Date().toISOString(),
+    }));
+    return { readCount: 2 };
+  });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <NotificationBell userId={7} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const bell = await screen.findByRole("button", {
+    name: /Thông báo, 2 chưa đọc/,
+  });
+  fireEvent.click(bell);
+  expect(await screen.findByText(/đã gửi lời mời kết bạn/)).toBeTruthy();
+  expect(screen.getByText(/đã đồng ý lời mời kết bạn/)).toBeTruthy();
+  await waitFor(() =>
+    expect(markFriendNotificationsRead).toHaveBeenCalledWith(),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: /Thông báo, 0 chưa đọc/ }),
+    ).toBeTruthy(),
+  );
+  expect(screen.getByText(/đã gửi lời mời kết bạn/)).toBeTruthy();
+});
+
+test("accepted invitation notification opens the new friend's chat", async () => {
+  getUnreadSummary.mockResolvedValue([]);
+  getNotificationPage.mockResolvedValue({
+    items: [
+      {
+        notificationId: 13,
+        type: "friend_accepted",
+        actorId: 10,
+        actorName: "Bình",
+        createdAt: new Date().toISOString(),
+        readAt: new Date().toISOString(),
+      },
+    ],
+    nextCursor: null,
+    hasMore: false,
+    unreadFriendCount: 0,
+  });
+  function LocationLabel() {
+    const location = useLocation();
+    return <output data-testid="location">{location.search}</output>;
+  }
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <NotificationBell userId={7} />
+        <LocationLabel />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Thông báo/ }));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: /Bình đã đồng ý lời mời kết bạn/,
+    }),
+  );
+  expect(screen.getByTestId("location").textContent).toBe("?userId=10");
 });
 
 afterEach(() => jest.clearAllMocks());
@@ -92,4 +212,77 @@ test("notification panel escapes the sidebar stacking layer", async () => {
   expect(getByTestId("sidebar").contains(panel)).toBe(false);
   fireEvent.pointerDown(panel);
   expect(screen.getByRole("dialog", { name: "Thông báo" })).toBe(panel);
+});
+
+test("scrolling loads older notification history and keeps read messages", async () => {
+  getUnreadSummary.mockResolvedValue([]);
+  const observe = jest.fn();
+  const disconnect = jest.fn();
+  let onIntersection;
+  const originalObserver = global.IntersectionObserver;
+  global.IntersectionObserver = jest.fn((callback) => {
+    onIntersection = callback;
+    return { observe, disconnect };
+  });
+  getNotificationPage.mockImplementation(async ({ pageParam }) =>
+    pageParam
+      ? {
+          items: [
+            {
+              notificationId: 1,
+              type: "message",
+              actorId: 9,
+              actorName: "An",
+              readAt: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          nextCursor: null,
+          hasMore: false,
+          unreadFriendCount: 0,
+        }
+      : {
+          items: [
+            {
+              notificationId: 31,
+              type: "friend_invitation",
+              actorId: 10,
+              actorName: "Bình",
+              readAt: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          nextCursor: 31,
+          hasMore: true,
+          unreadFriendCount: 0,
+        },
+  );
+  try {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <NotificationBell userId={7} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Thông báo/ }));
+    expect(
+      await screen.findByRole("button", {
+        name: /Bình.*đã gửi lời mời kết bạn/,
+      }),
+    ).toBeTruthy();
+    expect(observe).toHaveBeenCalled();
+    act(() => onIntersection([{ isIntersecting: true }]));
+    expect(
+      await screen.findByRole("button", { name: /An.*đã gửi một tin nhắn/ }),
+    ).toBeTruthy();
+    expect(getNotificationPage).toHaveBeenCalledWith(
+      expect.objectContaining({ pageParam: 31 }),
+    );
+  } finally {
+    global.IntersectionObserver = originalObserver;
+  }
 });

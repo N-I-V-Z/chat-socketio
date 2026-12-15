@@ -2,6 +2,7 @@ const { randomUUID } = require("node:crypto");
 const db = require("../models");
 const redisConnection = require("./redisConnection");
 const { getDirectPairKey } = require("./conversationService");
+const friendshipService = require("./friendshipService");
 
 const RING_SECONDS = 60;
 const ACTIVE_SECONDS = 7200;
@@ -24,6 +25,8 @@ function callError(code) {
 
 async function request(from, to, socketId, video) {
   if (from === to) throw callError("INVALID_RECIPIENT");
+  if (!(await friendshipService.isFriend(from, to)))
+    throw callError("CALL_FORBIDDEN");
   const recipient = await db.Users.findByPk(to, {
     attributes: ["userId", "isActive"],
   });

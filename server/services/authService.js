@@ -7,6 +7,7 @@ const auditLogService = require("./auditLogService");
 const cacheService = require("./cacheService");
 const { USER_DIRECTORY_KEY } = require("./cacheKeys");
 const { USER_ROLES } = require("../constants/userRole");
+const { generateCode } = require("./friendshipService");
 
 const REFRESH_COOKIE = "refreshToken";
 const REFRESH_TOKEN_TTL_DAYS = Number(process.env.REFRESH_TOKEN_TTL_DAYS || 7);
@@ -35,6 +36,7 @@ function serializeUser(user) {
     userId: user.userId,
     userName: user.userName,
     avatarFileId: user.avatarFileId || null,
+    friendCode: user.friendCode || null,
     role: user.role || USER_ROLES.USER,
   };
 }
@@ -119,22 +121,31 @@ async function createRefreshSession(userId, res, familyId = randomUUID()) {
 
 async function register(userName, password) {
   const passwordHash = await hashPassword(password);
-  const user = await db.sequelize.transaction(async (transaction) => {
-    const user = await db.Users.create(
-      { userName, password: passwordHash },
-      { transaction },
-    );
-    await auditLogService.recordEvent(
-      {
-        eventType: auditLogService.EVENT_TYPES.USER_REGISTERED,
-        actorUserId: user.userId,
-        actorUserName: user.userName,
-        outcome: "success",
-      },
-      { transaction },
-    );
-    return serializeUser(user);
-  });
+  let user;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      user = await db.sequelize.transaction(async (transaction) => {
+        const created = await db.Users.create(
+          { userName, password: passwordHash, friendCode: generateCode() },
+          { transaction },
+        );
+        await auditLogService.recordEvent(
+          {
+            eventType: auditLogService.EVENT_TYPES.USER_REGISTERED,
+            actorUserId: created.userId,
+            actorUserName: created.userName,
+            outcome: "success",
+          },
+          { transaction },
+        );
+        return serializeUser(created);
+      });
+      break;
+    } catch (error) {
+      if (error.name !== "SequelizeUniqueConstraintError" || attempt === 2)
+        throw error;
+    }
+  }
   await cacheService.invalidate(USER_DIRECTORY_KEY);
   return user;
 }

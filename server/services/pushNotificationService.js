@@ -25,13 +25,13 @@ function createPushNotificationService({
     }
   }
 
-  async function notifyUser(userId) {
+  async function activeSubscriptionsFor(userId) {
     if (!enabled) return;
     const subscriptions = await db.PushSubscription.findAll({
       attributes: ["endpointHash", "endpoint", "familyId", "p256dh", "auth"],
       where: { userId },
     });
-    if (!subscriptions.length) return;
+    if (!subscriptions.length) return [];
     const activeSessions = await db.RefreshToken.findAll({
       attributes: ["familyId"],
       where: {
@@ -55,38 +55,19 @@ function createPushNotificationService({
           where: { userId, endpointHash: subscription.endpointHash },
         });
     }
-    if (!activeSubscriptions.length) return;
-    const summary = await getUnreadSummary(userId);
-    const unreadCount = summary.reduce(
-      (sum, item) => sum + Number(item.unreadCount || 0),
-      0,
-    );
-    if (unreadCount < 1) return;
-    const recent = [...summary].sort(
-      (a, b) =>
-        new Date(b.latestMessageAt || 0).getTime() -
-        new Date(a.latestMessageAt || 0).getTime(),
-    );
-    const senderNames = recent
-      .map((item) => item.peerName)
-      .filter((name) => typeof name === "string" && name.trim())
-      .slice(0, 2);
-    const payload = JSON.stringify({
-      type: "unread-summary",
-      unreadCount,
-      senderNames,
-      otherSenderCount: Math.max(0, summary.length - senderNames.length),
-      latestMessageAt: recent[0]?.latestMessageAt || null,
-    });
-    for (const subscription of activeSubscriptions) {
+    return activeSubscriptions;
+  }
+
+  async function deliver(userId, subscriptions, payload, topic) {
+    for (const subscription of subscriptions) {
       try {
         await webPush.sendNotification(
           {
             endpoint: subscription.endpoint,
             keys: { p256dh: subscription.p256dh, auth: subscription.auth },
           },
-          payload,
-          { TTL: 300, topic: "chat-unread-summary", timeout: 5000 },
+          JSON.stringify(payload),
+          { TTL: 300, topic, timeout: 5000 },
         );
       } catch (error) {
         if ([404, 410].includes(error.statusCode)) {
@@ -103,7 +84,51 @@ function createPushNotificationService({
     }
   }
 
-  return { notifyUser, enabled };
+  async function notifyUser(userId) {
+    const activeSubscriptions = await activeSubscriptionsFor(userId);
+    if (!activeSubscriptions?.length) return;
+    const summary = await getUnreadSummary(userId);
+    const unreadCount = summary.reduce(
+      (sum, item) => sum + Number(item.unreadCount || 0),
+      0,
+    );
+    if (unreadCount < 1) return;
+    const recent = [...summary].sort(
+      (a, b) =>
+        new Date(b.latestMessageAt || 0).getTime() -
+        new Date(a.latestMessageAt || 0).getTime(),
+    );
+    const senderNames = recent
+      .map((item) => item.peerName)
+      .filter((name) => typeof name === "string" && name.trim())
+      .slice(0, 2);
+    const payload = {
+      type: "unread-summary",
+      unreadCount,
+      senderNames,
+      otherSenderCount: Math.max(0, summary.length - senderNames.length),
+      latestMessageAt: recent[0]?.latestMessageAt || null,
+    };
+    await deliver(userId, activeSubscriptions, payload, "chat-unread-summary");
+  }
+
+  async function notifyFriendship(userId, kind, actorName) {
+    if (!["invitation", "accepted"].includes(kind)) return;
+    const activeSubscriptions = await activeSubscriptionsFor(userId);
+    if (!activeSubscriptions?.length) return;
+    await deliver(
+      userId,
+      activeSubscriptions,
+      {
+        type: "friendship",
+        kind,
+        actorName: String(actorName || "Người dùng").slice(0, 80),
+      },
+      `friendship-${kind}`,
+    );
+  }
+
+  return { notifyUser, notifyFriendship, enabled };
 }
 
 const defaultPushNotifier = createPushNotificationService();

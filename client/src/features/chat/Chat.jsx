@@ -113,6 +113,26 @@ const Chat = () => {
     toast,
   });
   useChatRealtimeMessages({ socket, queryClient, currentUserIdRef });
+  useEffect(() => {
+    const refreshFriends = () => {
+      void queryClient.invalidateQueries({ queryKey: ["chat-users"] });
+      void queryClient.invalidateQueries({ queryKey: ["friend-invitations"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["notification-history"],
+      });
+    };
+    socket.on("friendshipChanged", refreshFriends);
+    const refreshNotifications = () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["notification-history"],
+      });
+    };
+    socket.on("notificationsChanged", refreshNotifications);
+    return () => {
+      socket.off("friendshipChanged", refreshFriends);
+      socket.off("notificationsChanged", refreshNotifications);
+    };
+  }, [socket, queryClient]);
   const {
     localVideoRef,
     remoteVideoRef,
@@ -268,6 +288,13 @@ const Chat = () => {
     isFetchingPreviousPage,
   } = messagesQuery;
   const userList = userListQuery.data || EMPTY_USERS;
+  useEffect(() => {
+    if (!userListQuery.isSuccess || !receiverId) return;
+    if (!userList.some((item) => Number(item.userId) === Number(receiverId))) {
+      setReceiverId("");
+      setIsMobileConversationOpen(false);
+    }
+  }, [receiverId, userList, userListQuery.isSuccess]);
   const messages = useMemo(
     () =>
       messagesQuery.data?.pages.flatMap((page) =>

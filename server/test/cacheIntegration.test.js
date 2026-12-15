@@ -8,6 +8,9 @@ const conversationService = require("../services/conversationService");
 const messageService = require("../services/messageService");
 const userService = require("../services/userService");
 const presenceService = require("../services/presenceService");
+const notificationService = require("../services/notificationService");
+notificationService.recordMessage = async () => undefined;
+const friendshipService = require("../services/friendshipService");
 
 test("conversation cache keys are stable regardless of participant order", () => {
   assert.equal(cacheKeys.conversationKey(7, 3), "messages:room:v1:3:7");
@@ -33,29 +36,15 @@ test("conversation page keys separate the latest page from cursor pages", () => 
   );
 });
 
-test("user list cache stores shared user data and filters the current user", async () => {
-  const originalGetOrLoad = cacheService.getOrLoad;
-  const originalFindAll = db.Users.findAll;
+test("user list includes accepted friends and live presence", async () => {
+  const originalList = friendshipService.list;
   const originalGetOnline = presenceService.getOnlineUserIds;
-  let cacheRequest;
-  let cachedDirectory;
   let onlineUserIds = new Set([3]);
-  db.Users.findAll = async (options) => {
-    assert.deepEqual(options.attributes, [
-      "userId",
-      "userName",
-      "avatarFileId",
-    ]);
-    return [
-      { userId: 3, userName: "member" },
-      { userId: 7, userName: "nivz" },
-    ];
-  };
-  cacheService.getOrLoad = async (key, ttl, loader) => {
-    cacheRequest = { key, ttl };
-    cachedDirectory ??= await loader();
-    return cachedDirectory;
-  };
+  friendshipService.list = async () => ({
+    friends: [{ userId: 3, userName: "member" }],
+    sent: [],
+    received: [],
+  });
   presenceService.getOnlineUserIds = async (ids) => {
     assert.deepEqual(ids, [3]);
     return onlineUserIds;
@@ -63,7 +52,6 @@ test("user list cache stores shared user data and filters the current user", asy
 
   try {
     const users = await userService.getAll("7");
-    assert.deepEqual(cacheRequest, { key: "users:list:v1", ttl: 60 });
     assert.deepEqual(users, [
       { userId: 3, userName: "member", avatarFileId: null, isOnline: true },
     ]);
@@ -72,8 +60,7 @@ test("user list cache stores shared user data and filters the current user", asy
       { userId: 3, userName: "member", avatarFileId: null, isOnline: false },
     ]);
   } finally {
-    db.Users.findAll = originalFindAll;
-    cacheService.getOrLoad = originalGetOrLoad;
+    friendshipService.list = originalList;
     presenceService.getOnlineUserIds = originalGetOnline;
   }
 });

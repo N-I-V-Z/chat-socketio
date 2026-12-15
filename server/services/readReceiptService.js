@@ -1,6 +1,8 @@
 const { QueryTypes } = require("sequelize");
 const db = require("../models");
 const httpError = require("../utils/httpError");
+const friendshipService = require("./friendshipService");
+const notificationService = require("./notificationService");
 
 function parseId(value, code, message) {
   const parsed = Number(value);
@@ -28,6 +30,10 @@ async function getUnreadSummary(userId) {
       AND [peer].[userId] <> [self].[userId]
     INNER JOIN [dbo].[Users] AS [sender]
       ON [sender].[userId] = [peer].[userId]
+    INNER JOIN [dbo].[Friendships] AS [friendship]
+      ON [friendship].[lowerUserId] = CASE WHEN [self].[userId] < [peer].[userId] THEN [self].[userId] ELSE [peer].[userId] END
+      AND [friendship].[higherUserId] = CASE WHEN [self].[userId] > [peer].[userId] THEN [self].[userId] ELSE [peer].[userId] END
+      AND [friendship].[status] = 'accepted'
     LEFT JOIN [dbo].[Message] AS [m]
       ON [m].[ConversationId] = [self].[conversationId]
       AND [m].[SenderId] <> [self].[userId]
@@ -78,6 +84,10 @@ async function markConversationRead(userId, conversationId, upToMessageId) {
     upToMessageId,
     "INVALID_MESSAGE_CURSOR",
     "A valid message cursor is required",
+  );
+  await friendshipService.requireConversationFriendship(
+    currentConversationId,
+    currentUserId,
   );
 
   return db.sequelize.transaction(async (transaction) => {
@@ -134,6 +144,13 @@ async function markConversationRead(userId, conversationId, upToMessageId) {
         transaction,
         type: QueryTypes.INSERT,
       },
+    );
+
+    await notificationService.markMessagesRead(
+      currentUserId,
+      currentConversationId,
+      cursorMessageId,
+      transaction,
     );
 
     const [clock] = await db.sequelize.query("SELECT GETDATE() AS [readAt];", {

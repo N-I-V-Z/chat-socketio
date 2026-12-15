@@ -14,6 +14,9 @@ function useChatRealtimeMessages({ socket, queryClient, currentUserIdRef }) {
         queryClient.invalidateQueries({
           queryKey: queryKeys.unreadSummary(currentUserIdRef.current),
         });
+        queryClient.invalidateQueries({
+          queryKey: ["notification-history", currentUserIdRef.current],
+        });
       }
     };
     const handleConversationRead = (event) => {
@@ -24,6 +27,11 @@ function useChatRealtimeMessages({ socket, queryClient, currentUserIdRef }) {
         event.upToMessageId,
         event.readAt,
       );
+      if (Number(event.readerId) === currentUserIdRef.current) {
+        queryClient.invalidateQueries({
+          queryKey: ["notification-history", currentUserIdRef.current],
+        });
+      }
     };
     const handleMessageChanged = (event) => {
       applyMessageChange(queryClient, currentUserIdRef.current, event);

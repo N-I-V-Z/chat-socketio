@@ -7,6 +7,33 @@ self.addEventListener("push", (event) => {
       } catch {
         return;
       }
+      if (payload?.type === "friendship") {
+        if (!["invitation", "accepted"].includes(payload.kind)) return;
+        const windows = await self.clients.matchAll({
+          type: "window",
+          includeUncontrolled: true,
+        });
+        if (windows.some((client) => client.visibilityState === "visible"))
+          return;
+        const name =
+          typeof payload.actorName === "string"
+            ? payload.actorName
+            : "Người dùng";
+        await self.registration.showNotification(
+          payload.kind === "invitation"
+            ? "Lời mời kết bạn"
+            : "Đã trở thành bạn bè",
+          {
+            body:
+              payload.kind === "invitation"
+                ? `${name} đã gửi lời mời kết bạn.`
+                : `${name} đã chấp nhận lời mời kết bạn.`,
+            tag: `friendship-${payload.kind}`,
+            data: { path: "chat" },
+          },
+        );
+        return;
+      }
       const count = Number(payload?.unreadCount);
       if (
         payload?.type !== "unread-summary" ||

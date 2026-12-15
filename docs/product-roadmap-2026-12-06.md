@@ -41,9 +41,9 @@ Hai giới hạn đáng chú ý trong mã hiện tại:
 
 **Cập nhật mục 4:** Mã ứng dụng đã hỗ trợ TURN bằng credential có hạn, lỗi kết nối rõ ràng và metrics kết quả kết nối. Việc nghiệm thu giữa hai mạng NAT chặt vẫn cần triển khai một dịch vụ TURN thật, cấu hình `TURN_URLS`/`TURN_SHARED_SECRET` và kiểm thử hai phía.
 
-### Hạng mục 3a: Bạn bè và lời mời kết bạn — chưa được phép triển khai
+### Hạng mục 3a: Bạn bè và lời mời kết bạn — đã triển khai trên nhánh tính năng
 
-**Điều kiện bắt đầu:** Hoàn thành và nghiệm thu hạng mục 3 “Thông báo web tùy chọn” trước khi viết migration, API hoặc UI cho bạn bè. Sau đó lập đặc tả và implementation plan riêng dựa trên trạng thái thực tế của hệ thống thông báo; không gộp việc triển khai bạn bè vào hạng mục thông báo.
+**Trạng thái:** Mã ứng dụng, migration, API và UI đã được triển khai sau hạng mục thông báo web. Cần chạy migration trên SQL Server staging và nghiệm thu hai tài khoản trước khi triển khai production.
 
 - **Mã bạn bè:** Tạo mã duy nhất ngay khi đăng ký; migration cấp mã cho mọi tài khoản cũ chưa có mã, chạy lại không đổi mã đã cấp. Người dùng xem và đổi mã của chính mình bất kỳ lúc nào. Chuẩn hóa mã trước khi lưu/tìm; ràng buộc duy nhất ở cơ sở dữ liệu và trả lỗi rõ ràng khi trùng mã, kể cả hai lượt đổi đồng thời. Đổi mã không làm mất quan hệ bạn bè đã có.
 - **Thêm bạn:** Có nút “Thêm bạn mới”, tìm chính xác theo mã bạn bè để xem tài khoản và gửi lời mời. Không cho tự mời mình, mời người đã là bạn hoặc tạo hai lời mời đang chờ cho cùng một cặp; giới hạn tần suất tra cứu/gửi để tránh dò mã hàng loạt. Nếu đã có lời mời đến từ người đó, giao diện cho phép chấp nhận lời mời hiện có.
