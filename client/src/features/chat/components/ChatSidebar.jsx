@@ -1,14 +1,15 @@
 import { memo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Camera, Search } from "lucide-react";
+import { Camera, Search, UserPlus } from "lucide-react";
 import { useDispatch } from "react-redux";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { login } from "../../auth/store/actions/authAction";
-import { uploadAvatar } from "../api";
+import { listFriendInvitations, uploadAvatar } from "../api";
 import { prepareAvatar } from "../utils/prepareAvatar";
 import { useToast } from "../../../shared/ui/ToastProvider";
 import Avatar from "../../../shared/ui/Avatar";
 import { cn } from "../../../shared/ui/cn";
+import FriendshipsPanel from "./FriendshipsPanel";
 
 function ChatSidebar({
   isMobileConversationOpen,
@@ -27,11 +28,18 @@ function ChatSidebar({
   const [search, setSearch] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [mode, setMode] = useState("contacts");
   const fileInputRef = useRef(null);
   const dispatch = useDispatch();
   const queryClient = useQueryClient();
   const toast = useToast();
   const shouldReduceMotion = useReducedMotion();
+  const invitationsQuery = useQuery({
+    queryKey: ["friend-invitations", user?.userId],
+    queryFn: listFriendInvitations,
+    enabled: Boolean(user?.userId),
+  });
+  const receivedCount = invitationsQuery.data?.received?.length || 0;
   const filteredUsers = userList.filter((listedUser) =>
     listedUser.userName
       ?.toLocaleLowerCase()
@@ -107,160 +115,215 @@ function ChatSidebar({
         </div>
       </div>
 
-      <div className="flex items-center justify-between px-5 pb-3 pt-6 lg:px-6">
-        <h2 className="text-sm font-bold tracking-[-0.02em]">Liên hệ</h2>
-        {!isUserListPending && (
-          <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] font-medium text-muted">
-            {userList.length.toString().padStart(2, "0")}
-          </span>
-        )}
+      <div className="flex gap-1 border-b border-white/[0.08] px-4 py-3 lg:px-5">
+        <button
+          type="button"
+          onClick={() => setMode("contacts")}
+          aria-current={mode === "contacts" ? "page" : undefined}
+          className={cn(
+            "min-h-10 rounded-lg px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
+            mode === "contacts"
+              ? "bg-cyan-300/10 text-cyan-200"
+              : "text-muted hover:text-ink",
+          )}
+        >
+          Liên hệ
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("invitations")}
+          aria-current={mode === "invitations" ? "page" : undefined}
+          className={cn(
+            "min-h-10 rounded-lg px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
+            mode === "invitations"
+              ? "bg-cyan-300/10 text-cyan-200"
+              : "text-muted hover:text-ink",
+          )}
+        >
+          Lời mời kết bạn{" "}
+          {receivedCount > 0 && (
+            <span className="ml-1 rounded-full bg-cyan-300 px-1.5 py-0.5 text-[10px] text-slate-950">
+              {receivedCount}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("add")}
+          aria-label="Thêm bạn mới"
+          title="Thêm bạn mới"
+          className={cn(
+            "ml-auto grid size-10 shrink-0 place-items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
+            mode === "add"
+              ? "bg-cyan-300/10 text-cyan-200"
+              : "text-muted hover:bg-white/[0.05] hover:text-ink",
+          )}
+        >
+          <UserPlus aria-hidden="true" className="size-5" />
+        </button>
       </div>
 
-      <motion.label
-        className="mx-4 mb-3 flex min-h-11 items-center gap-2.5 rounded-xl border border-white/[0.08] bg-black/10 px-3 text-muted transition-[border-color,box-shadow] focus-within:border-cyan-300/30 focus-within:shadow-[0_0_26px_-18px_rgba(6,182,212,0.9)]"
-        animate={{
-          scale: !shouldReduceMotion && isSearchFocused ? 1.015 : 1,
-        }}
-        transition={{ type: "spring", stiffness: 360, damping: 26 }}
-      >
-        <Search
-          aria-hidden="true"
-          className="size-4 shrink-0"
-          strokeWidth={1.8}
-        />
-        <span className="sr-only">Tìm kiếm liên hệ</span>
-        <input
-          type="search"
-          aria-label="Tìm kiếm liên hệ"
-          placeholder="Tìm nhanh liên hệ..."
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          onFocus={() => setIsSearchFocused(true)}
-          onBlur={() => setIsSearchFocused(false)}
-          className="min-w-0 flex-1 bg-transparent text-sm text-ink placeholder:text-muted/70 focus:outline-none"
-        />
-        <kbd className="hidden rounded-md border border-white/[0.08] px-1.5 py-0.5 font-mono text-[9px] text-muted/70 sm:inline">
-          /
-        </kbd>
-      </motion.label>
-
-      <ul
-        aria-label="Danh sách người dùng"
-        className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 pb-5 lg:px-4"
-      >
-        {isUserListPending && (
-          <li className="space-y-2 px-2 py-3" role="status">
-            <span className="block h-11 animate-pulse rounded-xl bg-white/[0.05] motion-reduce:animate-none" />
-            <span className="block h-11 animate-pulse rounded-xl bg-white/[0.05] motion-reduce:animate-none" />
-            <span className="sr-only">Đang tải danh sách người dùng</span>
-          </li>
-        )}
-        {isUserListError && (
-          <li className="px-2 py-3 text-sm text-danger" role="alert">
-            <p>Không thể tải danh sách người dùng.</p>
-            <button
-              type="button"
-              onClick={onRetryUserList}
-              className="mt-2 font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
-            >
-              Thử lại
-            </button>
-          </li>
-        )}
-        {filteredUsers.map((listedUser) => {
-          const isSelected = Number(listedUser.userId) === selectedUserId;
-          const isOnline = isSocketConnected && listedUser.isOnline === true;
-          const presenceLabel = !isSocketConnected
-            ? "Trạng thái chưa khả dụng"
-            : isOnline
-              ? "Đang hoạt động"
-              : "Không hoạt động";
-          const unreadCount =
-            unreadCountByPeer.get(Number(listedUser.userId)) || 0;
-          return (
-            <li key={listedUser.userId}>
-              <motion.button
-                type="button"
-                aria-current={isSelected ? "true" : undefined}
-                aria-describedby={`contact-presence-${listedUser.userId}`}
-                onClick={() => onSelectUser(listedUser.userId)}
-                whileHover={
-                  shouldReduceMotion ? undefined : { x: 2, scale: 1.005 }
-                }
-                whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
-                transition={{ type: "spring", stiffness: 440, damping: 28 }}
-                className={cn(
-                  "flex min-h-16 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
-                  isSelected
-                    ? "border-cyan-300/15 bg-cyan-300/[0.08] text-cyan-100"
-                    : "border-transparent text-ink hover:border-white/[0.06] hover:bg-white/[0.04]",
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "relative grid size-10 shrink-0 place-items-center rounded-2xl text-sm font-bold",
-                    unreadCount > 0 &&
-                      "ring-2 ring-cyan-300/50 ring-offset-2 ring-offset-surface",
-                    isSelected
-                      ? "bg-gradient-to-br from-cyan-400 to-blue-500 text-white"
-                      : "bg-white/[0.07] text-white/75",
-                  )}
-                >
-                  <Avatar
-                    user={listedUser}
-                    className="absolute inset-0 rounded-2xl"
-                  />
-                  <span
-                    className={cn(
-                      "absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-surface",
-                      isOnline ? "bg-success" : "bg-muted/65",
-                    )}
-                  />
-                </span>
-                <span className="truncate text-sm font-semibold">
-                  {listedUser.userName}
-                </span>
-                {unreadCount > 0 && (
-                  <span
-                    aria-label={`${unreadCount} tin nhắn chưa đọc`}
-                    className="ml-auto grid min-w-6 place-items-center rounded-full border border-cyan-100/20 bg-gradient-to-br from-cyan-400 to-blue-500 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-950 shadow-[0_0_20px_-10px_rgba(6,182,212,0.9)]"
-                  >
-                    {unreadCount > 99 ? "99+" : unreadCount}
-                  </span>
-                )}
-              </motion.button>
-              <span
-                id={`contact-presence-${listedUser.userId}`}
-                className="sr-only"
-              >
-                {presenceLabel}
+      {mode === "contacts" ? (
+        <>
+          <div className="flex items-center justify-between px-5 pb-3 pt-6 lg:px-6">
+            <h2 className="text-sm font-bold tracking-[-0.02em]">Liên hệ</h2>
+            {!isUserListPending && (
+              <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] font-medium text-muted">
+                {userList.length.toString().padStart(2, "0")}
               </span>
-            </li>
-          );
-        })}
-        {isUnreadSummaryError && (
-          <li className="px-2 py-3 text-sm text-danger" role="alert">
-            <p>Không thể tải số tin nhắn chưa đọc.</p>
-            <button
-              type="button"
-              onClick={onRetryUnreadSummary}
-              className="mt-2 font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
-            >
-              Thử lại
-            </button>
-          </li>
-        )}
-        {!isUserListPending &&
-          !isUserListError &&
-          filteredUsers.length === 0 && (
-            <li className="px-2 py-3 text-sm text-muted">
-              {userList.length === 0
-                ? "Chưa có người dùng khác."
-                : "Không tìm thấy người liên hệ."}
-            </li>
-          )}
-      </ul>
+            )}
+          </div>
+
+          <motion.label
+            className="mx-4 mb-3 flex min-h-11 items-center gap-2.5 rounded-xl border border-white/[0.08] bg-black/10 px-3 text-muted transition-[border-color,box-shadow] focus-within:border-cyan-300/30 focus-within:shadow-[0_0_26px_-18px_rgba(6,182,212,0.9)]"
+            animate={{
+              scale: !shouldReduceMotion && isSearchFocused ? 1.015 : 1,
+            }}
+            transition={{ type: "spring", stiffness: 360, damping: 26 }}
+          >
+            <Search
+              aria-hidden="true"
+              className="size-4 shrink-0"
+              strokeWidth={1.8}
+            />
+            <span className="sr-only">Tìm kiếm liên hệ</span>
+            <input
+              type="search"
+              aria-label="Tìm kiếm liên hệ"
+              placeholder="Tìm nhanh liên hệ..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onFocus={() => setIsSearchFocused(true)}
+              onBlur={() => setIsSearchFocused(false)}
+              className="min-w-0 flex-1 bg-transparent text-sm text-ink placeholder:text-muted/70 focus:outline-none"
+            />
+            <kbd className="hidden rounded-md border border-white/[0.08] px-1.5 py-0.5 font-mono text-[9px] text-muted/70 sm:inline">
+              /
+            </kbd>
+          </motion.label>
+
+          <ul
+            aria-label="Danh sách người dùng"
+            className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 pb-5 lg:px-4"
+          >
+            {isUserListPending && (
+              <li className="space-y-2 px-2 py-3" role="status">
+                <span className="block h-11 animate-pulse rounded-xl bg-white/[0.05] motion-reduce:animate-none" />
+                <span className="block h-11 animate-pulse rounded-xl bg-white/[0.05] motion-reduce:animate-none" />
+                <span className="sr-only">Đang tải danh sách người dùng</span>
+              </li>
+            )}
+            {isUserListError && (
+              <li className="px-2 py-3 text-sm text-danger" role="alert">
+                <p>Không thể tải danh sách người dùng.</p>
+                <button
+                  type="button"
+                  onClick={onRetryUserList}
+                  className="mt-2 font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
+                >
+                  Thử lại
+                </button>
+              </li>
+            )}
+            {filteredUsers.map((listedUser) => {
+              const isSelected = Number(listedUser.userId) === selectedUserId;
+              const isOnline =
+                isSocketConnected && listedUser.isOnline === true;
+              const presenceLabel = !isSocketConnected
+                ? "Trạng thái chưa khả dụng"
+                : isOnline
+                  ? "Đang hoạt động"
+                  : "Không hoạt động";
+              const unreadCount =
+                unreadCountByPeer.get(Number(listedUser.userId)) || 0;
+              return (
+                <li key={listedUser.userId}>
+                  <motion.button
+                    type="button"
+                    aria-current={isSelected ? "true" : undefined}
+                    aria-describedby={`contact-presence-${listedUser.userId}`}
+                    onClick={() => onSelectUser(listedUser.userId)}
+                    whileHover={
+                      shouldReduceMotion ? undefined : { x: 2, scale: 1.005 }
+                    }
+                    whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
+                    transition={{ type: "spring", stiffness: 440, damping: 28 }}
+                    className={cn(
+                      "flex min-h-16 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
+                      isSelected
+                        ? "border-cyan-300/15 bg-cyan-300/[0.08] text-cyan-100"
+                        : "border-transparent text-ink hover:border-white/[0.06] hover:bg-white/[0.04]",
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "relative grid size-10 shrink-0 place-items-center rounded-2xl text-sm font-bold",
+                        unreadCount > 0 &&
+                          "ring-2 ring-cyan-300/50 ring-offset-2 ring-offset-surface",
+                        isSelected
+                          ? "bg-gradient-to-br from-cyan-400 to-blue-500 text-white"
+                          : "bg-white/[0.07] text-white/75",
+                      )}
+                    >
+                      <Avatar
+                        user={listedUser}
+                        className="absolute inset-0 rounded-2xl"
+                      />
+                      <span
+                        className={cn(
+                          "absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-surface",
+                          isOnline ? "bg-success" : "bg-muted/65",
+                        )}
+                      />
+                    </span>
+                    <span className="truncate text-sm font-semibold">
+                      {listedUser.userName}
+                    </span>
+                    {unreadCount > 0 && (
+                      <span
+                        aria-label={`${unreadCount} tin nhắn chưa đọc`}
+                        className="ml-auto grid min-w-6 place-items-center rounded-full border border-cyan-100/20 bg-gradient-to-br from-cyan-400 to-blue-500 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-950 shadow-[0_0_20px_-10px_rgba(6,182,212,0.9)]"
+                      >
+                        {unreadCount > 99 ? "99+" : unreadCount}
+                      </span>
+                    )}
+                  </motion.button>
+                  <span
+                    id={`contact-presence-${listedUser.userId}`}
+                    className="sr-only"
+                  >
+                    {presenceLabel}
+                  </span>
+                </li>
+              );
+            })}
+            {isUnreadSummaryError && (
+              <li className="px-2 py-3 text-sm text-danger" role="alert">
+                <p>Không thể tải số tin nhắn chưa đọc.</p>
+                <button
+                  type="button"
+                  onClick={onRetryUnreadSummary}
+                  className="mt-2 font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
+                >
+                  Thử lại
+                </button>
+              </li>
+            )}
+            {!isUserListPending &&
+              !isUserListError &&
+              filteredUsers.length === 0 && (
+                <li className="px-2 py-3 text-sm text-muted">
+                  {userList.length === 0
+                    ? "Chưa có bạn bè. Nhấn Thêm bạn mới để tìm bạn."
+                    : "Không tìm thấy người liên hệ."}
+                </li>
+              )}
+          </ul>
+        </>
+      ) : (
+        <FriendshipsPanel mode={mode} userId={user?.userId} />
+      )}
     </aside>
   );
 }

@@ -77,7 +77,7 @@ A message can reference an active message in the same conversation through `repl
 
 Docker Compose starts Redis on the private application network; its port is not published to the host. Redis persistence is disabled and memory is limited to 128 MB with an LRU eviction policy. The database remains the source of truth.
 
-The server caches the user directory for 60 seconds and each conversation-history page for 30 seconds. Conversation entries include message text and are volatile: they are not written to disk; successful writes invalidate the latest page. If Redis is unavailable, the server logs the failure and loads data from SQL Server instead. For local development, `REDIS_URL` is optional; leave it unset to run without Redis, or point it to a Redis instance reachable by the server.
+The server caches each conversation-history page for 30 seconds. Conversation entries include message text and are volatile: they are not written to disk; successful writes invalidate the latest page. The contact list is loaded from accepted friendships with current presence. If Redis is unavailable, the server logs the failure and loads data from SQL Server instead. For local development, `REDIS_URL` is optional; leave it unset to run without Redis, or point it to a Redis instance reachable by the server.
 
 The Socket.IO Redis adapter fans events out across server replicas. Redis is required for realtime connections, call sessions, and presence. When Redis is unavailable, HTTP routes continue, `/readyz` returns `503`, and new realtime connections are rejected. Local development needs `REDIS_URL` when testing calls or sockets.
 
@@ -85,7 +85,13 @@ Calls use STUN by default. To relay calls across restrictive NATs, run a TURN se
 
 ## Notifications and read state
 
-Web Push is optional. Generate VAPID keys with `cd server && npx web-push generate-vapid-keys`, then set `VAPID_SUBJECT` (a contact `mailto:` URL), `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY` on the server. Only the public key is returned to the browser. Web Push requires HTTPS or localhost, a service worker, and an explicit click to grant permission. Each browser can be enabled or disabled separately. The server sends only an aggregate unread count; a visible chat tab suppresses the system notification. The bell in the app always reads the current unread summary from SQL Server.
+Web Push is optional. Generate VAPID keys with `cd server && npx web-push generate-vapid-keys`, then set `VAPID_SUBJECT` (a contact `mailto:` URL), `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY` on the server. Only the public key is returned to the browser. Web Push requires HTTPS or localhost, a service worker, and an explicit click to grant permission. Each browser can be enabled or disabled separately. The server sends aggregate unread counts and friend invitation/acceptance notices; a visible chat tab suppresses the system notification. The bell in the app always reads the current unread summary from SQL Server.
+
+## Friends and invitations
+
+Apply `20261215000001-add-friendships.js` before starting the updated API. `npm start` applies pending migrations automatically; `npm run db:migrate` applies them manually. The migration assigns a unique friend code to every existing account without changing account or conversation IDs. New accounts receive a random code. A user may change their code at any time; duplicate codes return `409` and keep the previous code. No new environment variable or Docker Compose setting is needed.
+
+The sidebar shows accepted friends only. “Thêm bạn mới” searches an exact friend code, and “Lời mời kết bạn” shows sent and received invitations. Incoming invitations can be accepted or rejected; outgoing invitations can be canceled. The tab updates over Socket.IO and displays the count of received invitations. The server checks friendship for direct conversations, messages, attachments, read receipts, and calls, including legacy routes. Earlier conversations and their messages remain stored but cannot be opened until the two users become friends; they reappear after acceptance. Existing conversations do not automatically create friendships.
 
 SQL Server remains authoritative for messages, read receipts, and unread counts. A message, the sender's read receipt, and a `chat.message.created` outbox row are committed in one database transaction. The relay publishes outbox rows to Kafka and marks them published only after broker acknowledgement; failed delivery is retried with bounded backoff. Kafka delivery is at-least-once. The consumer records delivered event IDs in Redis for 24 hours and clients deduplicate messages by `MessageId`; duplicates remain possible around a process crash.
 
