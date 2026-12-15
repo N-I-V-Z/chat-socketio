@@ -10,7 +10,9 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-08-chunked-attachment-upload-design.md`
 
-**Implementation note (2026-12-10):** Client/server chunk API, SQL session, worker, recovery states, and local tests are implemented on `feat/chunked-attachment-upload`. This release assumes one server replica; phase state and startup recovery replace the originally planned lease. The production ingress test with a 50 MiB MP4 and a server restart remains an operational rollout check.
+**Implementation note (2026-12-10):** Client/server chunk API, SQL session, worker, recovery states, and local tests are implemented on `feat/chunked-attachment-upload`. This release assumes one server replica; phase state and startup recovery replace the originally planned lease.
+
+**Nghiệm thu vận hành (2026-12-15):** Người dùng xác nhận phần kiểm tra upload qua ingress, mất mạng và khởi động lại server đã ổn. Các ô checklist bên dưới là các bước của kế hoạch gốc, không phản ánh trạng thái triển khai hiện tại.
 
 ## Global Constraints
 

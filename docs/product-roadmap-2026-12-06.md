@@ -39,11 +39,13 @@ Hai giới hạn đáng chú ý trong mã hiện tại:
 | Theo nhu cầu                  | Upload tiếp tục sau gián đoạn | Tải file lớn theo chunk và tiếp tục từ vị trí đã nhận                                                                  | L + bên lưu trữ | File Storage Platform cần API resumable/idempotency hoặc tra cứu upload theo request ID               | Mạng đứt giữa chừng không buộc gửi lại toàn bộ file và không tạo file mồ côi                           |
 | Ưu tiên sau khi xử lý ingress | Upload bất đồng bộ            | Trả `202` sau khi server nhận đủ file; xử lý MP4/storage bằng job bền vững và hiển thị trạng thái đến khi `ready`      | L               | Ingress nhận đủ 512 MiB; volume tạm bền vững; cần idempotency hoặc đối soát khi storage trả lời mơ hồ | Người dùng không phải chờ FFmpeg/storage trong request; restart không mất job hoặc nhân đôi attachment |
 
-**Cập nhật mục 4:** Mã ứng dụng đã hỗ trợ TURN bằng credential có hạn, lỗi kết nối rõ ràng và metrics kết quả kết nối. Việc nghiệm thu giữa hai mạng NAT chặt vẫn cần triển khai một dịch vụ TURN thật, cấu hình `TURN_URLS`/`TURN_SHARED_SECRET` và kiểm thử hai phía.
+**Cập nhật mục 4 (2026-12-15):** Mã ứng dụng đã hỗ trợ TURN bằng credential có hạn, lỗi kết nối rõ ràng và metrics kết quả kết nối. Người dùng xác nhận phần nghiệm thu cuộc gọi qua TURN giữa hai mạng NAT chặt đã ổn.
+
+**Cập nhật nghiệm thu vận hành (2026-12-15):** Người dùng xác nhận upload file lớn qua ingress (bao gồm mất mạng và khởi động lại server), migration và luồng bạn bè trên SQL Server, cũng như migration và lịch sử thông báo đã ổn. Đây là xác nhận của người dùng; không phải kết quả kiểm thử trực tiếp từ môi trường làm việc cục bộ.
 
 ### Hạng mục 3a: Bạn bè và lời mời kết bạn — đã triển khai trên nhánh tính năng
 
-**Trạng thái:** Mã ứng dụng, migration, API và UI đã được triển khai sau hạng mục thông báo web. Cần chạy migration trên SQL Server staging và nghiệm thu hai tài khoản trước khi triển khai production.
+**Trạng thái (2026-12-15):** Mã ứng dụng, migration, API và UI đã được triển khai sau hạng mục thông báo web. Người dùng xác nhận phần nghiệm thu migration trên SQL Server và luồng hai tài khoản đã ổn.
 
 - **Mã bạn bè:** Tạo mã duy nhất ngay khi đăng ký; migration cấp mã cho mọi tài khoản cũ chưa có mã, chạy lại không đổi mã đã cấp. Người dùng xem và đổi mã của chính mình bất kỳ lúc nào. Chuẩn hóa mã trước khi lưu/tìm; ràng buộc duy nhất ở cơ sở dữ liệu và trả lỗi rõ ràng khi trùng mã, kể cả hai lượt đổi đồng thời. Đổi mã không làm mất quan hệ bạn bè đã có.
 - **Thêm bạn:** Có nút “Thêm bạn mới”, tìm chính xác theo mã bạn bè để xem tài khoản và gửi lời mời. Không cho tự mời mình, mời người đã là bạn hoặc tạo hai lời mời đang chờ cho cùng một cặp; giới hạn tần suất tra cứu/gửi để tránh dò mã hàng loạt. Nếu đã có lời mời đến từ người đó, giao diện cho phép chấp nhận lời mời hiện có.

@@ -65,4 +65,4 @@
 - [x] Review data preservation, race safety, auth, and migration rollback.
 - [x] Document deployment migration and operational limits.
 
-**Deployment gate:** Run the migration against a staging SQL Server database and verify the two-account flow before production. A live SQL Server instance was not available in the local workspace.
+**Deployment gate (2026-12-15):** Người dùng xác nhận migration trên SQL Server và luồng hai tài khoản đã được nghiệm thu ổn. Môi trường làm việc cục bộ không có SQL Server trực tiếp.
