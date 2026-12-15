@@ -2,6 +2,7 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import SettingsPage from "./SettingsPage";
+import { getFriendCode, updateFriendCode } from "../chat/api";
 import {
   disablePushNotifications,
   enablePushNotifications,
@@ -13,6 +14,10 @@ jest.mock("../../shared/notifications/pushClient", () => ({
   enablePushNotifications: jest.fn(),
   disablePushNotifications: jest.fn(),
 }));
+jest.mock("../chat/api", () => ({
+  getFriendCode: jest.fn(),
+  updateFriendCode: jest.fn(),
+}));
 
 beforeEach(() => {
   pushStatus.mockResolvedValue({
@@ -22,6 +27,8 @@ beforeEach(() => {
   });
   enablePushNotifications.mockResolvedValue({ endpoint: "device" });
   disablePushNotifications.mockResolvedValue();
+  getFriendCode.mockResolvedValue("MYCODE123");
+  updateFriendCode.mockResolvedValue("NEWCODE123");
 });
 
 afterEach(() => jest.clearAllMocks());
@@ -66,4 +73,40 @@ test("settings page explains when push is unavailable", async () => {
   expect(
     screen.queryByRole("button", { name: "Bật thông báo web" }),
   ).toBeNull();
+});
+
+test("settings page shows and changes the friend code", async () => {
+  render(
+    <MemoryRouter>
+      <SettingsPage />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("MYCODE123")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Mã bạn bè mới"), {
+    target: { value: "NEWCODE123" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Lưu mã mới" }));
+  await waitFor(() =>
+    expect(updateFriendCode).toHaveBeenCalledWith("NEWCODE123"),
+  );
+  expect(await screen.findByText("Đã cập nhật mã bạn bè.")).toBeTruthy();
+  expect(screen.getByText("NEWCODE123")).toBeTruthy();
+});
+
+test("duplicate friend code keeps the current code visible", async () => {
+  updateFriendCode.mockRejectedValue({
+    response: { data: { error: { code: "FRIEND_CODE_TAKEN" } } },
+  });
+  render(
+    <MemoryRouter>
+      <SettingsPage />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("MYCODE123")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Mã bạn bè mới"), {
+    target: { value: "TAKENCODE" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Lưu mã mới" }));
+  expect(await screen.findByText("Mã này đã được sử dụng.")).toBeTruthy();
+  expect(screen.getByText("MYCODE123")).toBeTruthy();
 });

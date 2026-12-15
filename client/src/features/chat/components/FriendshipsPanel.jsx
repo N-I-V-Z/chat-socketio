@@ -1,13 +1,11 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, UserPlus, X } from "lucide-react";
+import { Check, UserPlus, X } from "lucide-react";
 import {
   actOnFriendInvitation,
-  getFriendCode,
   listFriendInvitations,
   lookupFriend,
   sendFriendInvitation,
-  updateFriendCode,
 } from "../api";
 import { useToast } from "../../../shared/ui/ToastProvider";
 
@@ -16,19 +14,40 @@ const buttonClass =
 const inputClass =
   "min-h-10 w-full rounded-xl border border-white/10 bg-black/15 px-3 text-sm text-ink placeholder:text-muted focus:border-cyan-300/40 focus:outline-none";
 
+function ActionIconButton({
+  label,
+  icon: Icon,
+  onClick,
+  disabled,
+  danger = false,
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={`group/action relative grid size-9 shrink-0 place-items-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50 ${danger ? "border-rose-300/20 bg-rose-300/[0.06] text-rose-200 hover:bg-rose-300/15" : "border-cyan-300/20 bg-cyan-300/[0.06] text-cyan-200 hover:bg-cyan-300/15"}`}
+    >
+      <Icon aria-hidden="true" className="size-4" />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-full right-0 z-10 mb-2 whitespace-nowrap rounded-md border border-white/10 bg-surface px-2 py-1 text-xs font-medium text-ink opacity-0 shadow-float transition-opacity group-hover/action:opacity-100 group-focus-visible/action:opacity-100"
+      >
+        {label}
+      </span>
+    </button>
+  );
+}
+
 function FriendshipsPanel({ mode, userId }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [searchCode, setSearchCode] = useState("");
   const [found, setFound] = useState(null);
-  const [codeDraft, setCodeDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const codeQuery = useQuery({
-    queryKey: ["friend-code", userId],
-    queryFn: getFriendCode,
-    enabled: mode === "add",
-  });
   const invitationsQuery = useQuery({
     queryKey: ["friend-invitations", userId],
     queryFn: listFriendInvitations,
@@ -99,79 +118,9 @@ function FriendshipsPanel({ mode, userId }) {
       setBusy(false);
     }
   };
-  const saveCode = async (event) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const code = await updateFriendCode(codeDraft);
-      queryClient.setQueryData(["friend-code", userId], code);
-      setCodeDraft(null);
-      toast("Đã cập nhật mã bạn bè.", "success");
-    } catch (cause) {
-      setError(
-        cause.response?.data?.error?.code === "FRIEND_CODE_TAKEN"
-          ? "Mã này đã được sử dụng."
-          : "Mã cần có 4–32 ký tự chữ, số hoặc dấu gạch ngang.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
   if (mode === "add")
     return (
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-6 pt-5">
-        <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-          <h2 className="text-sm font-bold">Mã bạn bè của bạn</h2>
-          <p className="mt-1 text-xs text-muted">
-            Chia sẻ mã này để người khác tìm và gửi lời mời.
-          </p>
-          {codeQuery.isPending ? (
-            <p className="mt-3 text-sm text-muted">Đang tải mã...</p>
-          ) : codeQuery.isError ? (
-            <p role="alert" className="mt-3 text-sm text-danger">
-              Không thể tải mã bạn bè.
-            </p>
-          ) : (
-            <>
-              <div className="mt-3 flex items-center gap-2">
-                <code className="min-w-0 flex-1 break-all rounded-lg bg-black/20 px-3 py-2 text-sm text-cyan-200">
-                  {codeQuery.data}
-                </code>
-                <button
-                  type="button"
-                  aria-label="Sao chép mã bạn bè"
-                  className={buttonClass}
-                  onClick={() =>
-                    navigator.clipboard
-                      .writeText(codeQuery.data)
-                      .then(() => toast("Đã sao chép mã.", "success"))
-                      .catch(() => toast("Không thể sao chép mã.", "error"))
-                  }
-                >
-                  <Copy aria-hidden="true" className="size-4" />
-                </button>
-              </div>
-              <form onSubmit={saveCode} className="mt-3 flex gap-2">
-                <input
-                  className={inputClass}
-                  aria-label="Mã bạn bè mới"
-                  placeholder="Đổi mã bạn bè"
-                  maxLength={32}
-                  value={codeDraft ?? ""}
-                  onChange={(event) => setCodeDraft(event.target.value)}
-                />
-                <button
-                  className={buttonClass}
-                  disabled={busy || !codeDraft?.trim()}
-                >
-                  Lưu
-                </button>
-              </form>
-            </>
-          )}
-        </section>
         <form onSubmit={search} className="space-y-3">
           <label
             htmlFor="friend-search-code"
@@ -192,26 +141,31 @@ function FriendshipsPanel({ mode, userId }) {
           </button>
         </form>
         {found && (
-          <section className="rounded-2xl border border-cyan-300/20 bg-cyan-300/[0.05] p-4">
-            <p className="font-semibold">{found.userName}</p>
-            <p className="mt-1 text-xs text-muted">{found.friendCode}</p>
+          <section className="flex items-center justify-between gap-3 rounded-2xl border border-cyan-300/20 bg-cyan-300/[0.05] p-4">
+            <div className="min-w-0">
+              <p className="truncate font-semibold">{found.userName}</p>
+              <p className="mt-1 truncate text-xs text-muted">
+                {found.friendCode}
+              </p>
+              {found.relationship === "sent" && (
+                <p className="mt-1 text-xs text-muted">Đã gửi lời mời.</p>
+              )}
+              {found.relationship === "friend" && (
+                <p className="mt-1 text-xs text-muted">Đã là bạn bè.</p>
+              )}
+            </div>
             {found.relationship === "none" && (
-              <button
-                type="button"
-                className={`${buttonClass} mt-3 inline-flex items-center gap-2`}
+              <ActionIconButton
+                label="Gửi lời mời"
+                icon={UserPlus}
                 disabled={busy}
                 onClick={send}
-              >
-                <UserPlus className="size-4" aria-hidden="true" /> Gửi lời mời
-              </button>
-            )}
-            {found.relationship === "sent" && (
-              <p className="mt-3 text-xs text-muted">Đã gửi lời mời.</p>
+              />
             )}
             {found.relationship === "received" && (
-              <button
-                type="button"
-                className={`${buttonClass} mt-3 inline-flex items-center gap-2`}
+              <ActionIconButton
+                label="Đồng ý lời mời"
+                icon={Check}
                 disabled={busy}
                 onClick={async () => {
                   if (await act(found.invitationId, "accept"))
@@ -221,12 +175,7 @@ function FriendshipsPanel({ mode, userId }) {
                       invitationId: null,
                     });
                 }}
-              >
-                <Check className="size-4" aria-hidden="true" /> Đồng ý lời mời
-              </button>
-            )}
-            {found.relationship === "friend" && (
-              <p className="mt-3 text-xs text-muted">Đã là bạn bè.</p>
+              />
             )}
           </section>
         )}
@@ -266,26 +215,25 @@ function FriendshipsPanel({ mode, userId }) {
           {invitations.received.map((item) => (
             <li
               key={item.invitationId}
-              className="rounded-xl border border-white/10 bg-white/[0.04] p-3"
+              className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3"
             >
-              <p className="text-sm font-semibold">{item.userName}</p>
-              <div className="mt-3 flex gap-2">
-                <button
-                  type="button"
-                  className={`${buttonClass} inline-flex items-center gap-1`}
+              <p className="min-w-0 truncate text-sm font-semibold">
+                {item.userName}
+              </p>
+              <div className="flex shrink-0 gap-2">
+                <ActionIconButton
+                  label="Đồng ý"
+                  icon={Check}
                   disabled={busy}
                   onClick={() => act(item.invitationId, "accept")}
-                >
-                  <Check className="size-4" aria-hidden="true" /> Đồng ý
-                </button>
-                <button
-                  type="button"
-                  className={`${buttonClass} inline-flex items-center gap-1`}
+                />
+                <ActionIconButton
+                  label="Từ chối"
+                  icon={X}
+                  danger
                   disabled={busy}
                   onClick={() => act(item.invitationId, "reject")}
-                >
-                  <X className="size-4" aria-hidden="true" /> Từ chối
-                </button>
+                />
               </div>
             </li>
           ))}
@@ -305,14 +253,13 @@ function FriendshipsPanel({ mode, userId }) {
               className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-3"
             >
               <p className="truncate text-sm font-semibold">{item.userName}</p>
-              <button
-                type="button"
-                className={buttonClass}
+              <ActionIconButton
+                label="Gỡ lời mời"
+                icon={X}
+                danger
                 disabled={busy}
                 onClick={() => act(item.invitationId, "cancel")}
-              >
-                Gỡ lời mời
-              </button>
+              />
             </li>
           ))}
         </ul>

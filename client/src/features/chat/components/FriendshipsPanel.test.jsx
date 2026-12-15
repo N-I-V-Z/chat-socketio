@@ -6,20 +6,16 @@ import { ToastProvider } from "../../../shared/ui/ToastProvider";
 import FriendshipsPanel from "./FriendshipsPanel";
 import {
   actOnFriendInvitation,
-  getFriendCode,
   listFriendInvitations,
   lookupFriend,
   sendFriendInvitation,
-  updateFriendCode,
 } from "../api";
 
 jest.mock("../api", () => ({
   actOnFriendInvitation: jest.fn(),
-  getFriendCode: jest.fn(),
   listFriendInvitations: jest.fn(),
   lookupFriend: jest.fn(),
   sendFriendInvitation: jest.fn(),
-  updateFriendCode: jest.fn(),
 }));
 
 function show(mode) {
@@ -38,8 +34,6 @@ function show(mode) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  getFriendCode.mockResolvedValue("MYCODE123");
-  updateFriendCode.mockResolvedValue("NEWCODE123");
   lookupFriend.mockResolvedValue({
     userId: 9,
     userName: "An",
@@ -54,33 +48,34 @@ beforeEach(() => {
   actOnFriendInvitation.mockResolvedValue({ status: "accepted" });
 });
 
-test("finds by code, sends an invitation, and changes own code", async () => {
+test("finds by code and sends an invitation without editing the current code", async () => {
   show("add");
-  expect(await screen.findByText("MYCODE123")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Mã bạn bè mới")).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Tìm bạn bằng mã"), {
     target: { value: "AN1234" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Tìm bạn" }));
   expect(await screen.findByText("An")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Gửi lời mời" }));
+  const sendButton = screen.getByRole("button", { name: "Gửi lời mời" });
+  expect(sendButton.closest("section")).toHaveClass("flex", "justify-between");
+  expect(sendButton).toHaveAttribute("title", "Gửi lời mời");
+  fireEvent.click(sendButton);
   await waitFor(() =>
     expect(sendFriendInvitation).toHaveBeenCalledWith("AN1234"),
-  );
-  fireEvent.change(screen.getByLabelText("Mã bạn bè mới"), {
-    target: { value: "NEWCODE123" },
-  });
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Lưu" })).not.toBeDisabled(),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
-  await waitFor(() =>
-    expect(updateFriendCode).toHaveBeenCalledWith("NEWCODE123"),
   );
 });
 
 test("accepts received invitations and cancels sent invitations", async () => {
   show("invitations");
   expect(await screen.findByText("Bình")).toBeInTheDocument();
+  expect(screen.getByText("Bình").closest("li")).toHaveClass(
+    "flex",
+    "justify-between",
+  );
+  expect(screen.getByRole("button", { name: "Từ chối" })).toHaveAttribute(
+    "title",
+    "Từ chối",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Đồng ý" }));
   await waitFor(() =>
     expect(actOnFriendInvitation).toHaveBeenCalledWith(13, "accept"),

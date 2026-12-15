@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellRing, Settings2 } from "lucide-react";
+import { BellRing, Copy, Settings2, UserRound } from "lucide-react";
+import { getFriendCode, updateFriendCode } from "../chat/api";
 import {
   disablePushNotifications,
   enablePushNotifications,
@@ -8,9 +9,30 @@ import {
 
 function SettingsPage() {
   const requestIdRef = useRef(0);
+  const codeRequestIdRef = useRef(0);
   const [push, setPush] = useState({ status: "loading", subscription: null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [friendCode, setFriendCode] = useState(null);
+  const [codeDraft, setCodeDraft] = useState("");
+  const [codeStatus, setCodeStatus] = useState("loading");
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeError, setCodeError] = useState("");
+  const [codeNotice, setCodeNotice] = useState("");
+
+  const loadFriendCode = useCallback(async () => {
+    const requestId = ++codeRequestIdRef.current;
+    setCodeStatus("loading");
+    try {
+      const code = await getFriendCode();
+      if (requestId !== codeRequestIdRef.current) return;
+      setFriendCode(code);
+      setCodeStatus("ready");
+    } catch {
+      if (requestId !== codeRequestIdRef.current) return;
+      setCodeStatus("error");
+    }
+  }, []);
 
   const loadPushStatus = useCallback(async () => {
     const requestId = ++requestIdRef.current;
@@ -41,10 +63,44 @@ function SettingsPage() {
 
   useEffect(() => {
     void loadPushStatus();
+    void loadFriendCode();
     return () => {
       requestIdRef.current += 1;
+      codeRequestIdRef.current += 1;
     };
-  }, [loadPushStatus]);
+  }, [loadPushStatus, loadFriendCode]);
+
+  const saveFriendCode = async (event) => {
+    event.preventDefault();
+    setCodeBusy(true);
+    setCodeError("");
+    setCodeNotice("");
+    try {
+      const code = await updateFriendCode(codeDraft);
+      setFriendCode(code);
+      setCodeDraft("");
+      setCodeNotice("Đã cập nhật mã bạn bè.");
+    } catch (cause) {
+      setCodeError(
+        cause.response?.data?.error?.code === "FRIEND_CODE_TAKEN"
+          ? "Mã này đã được sử dụng."
+          : "Mã cần có 4–32 ký tự chữ, số hoặc dấu gạch ngang.",
+      );
+    } finally {
+      setCodeBusy(false);
+    }
+  };
+
+  const copyFriendCode = async () => {
+    setCodeError("");
+    setCodeNotice("");
+    try {
+      await navigator.clipboard.writeText(friendCode);
+      setCodeNotice("Đã sao chép mã bạn bè.");
+    } catch {
+      setCodeError("Không thể sao chép mã bạn bè.");
+    }
+  };
 
   const togglePush = async () => {
     setBusy(true);
@@ -137,6 +193,86 @@ function SettingsPage() {
               {error && (
                 <p role="alert" className="mt-3 text-sm text-danger">
                   {error}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section
+          aria-labelledby="friend-code-heading"
+          className="mt-5 rounded-2xl border border-white/10 bg-surface/80 p-5 shadow-panel sm:p-6"
+        >
+          <div className="flex items-start gap-4">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-cyan-200">
+              <UserRound aria-hidden="true" className="size-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 id="friend-code-heading" className="text-lg font-bold">
+                Mã bạn bè
+              </h2>
+              <p className="mt-1 text-sm leading-6 text-muted">
+                Chia sẻ mã này để người khác tìm và gửi lời mời kết bạn.
+              </p>
+              {codeStatus === "loading" && (
+                <p role="status" className="mt-4 text-sm text-muted">
+                  Đang tải mã bạn bè...
+                </p>
+              )}
+              {codeStatus === "error" && (
+                <button
+                  type="button"
+                  onClick={() => void loadFriendCode()}
+                  className="mt-4 text-sm font-semibold text-cyan-200 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                >
+                  Không thể tải mã bạn bè. Thử lại
+                </button>
+              )}
+              {codeStatus === "ready" && (
+                <>
+                  <div className="mt-4 flex items-center gap-2">
+                    <code className="min-w-0 flex-1 break-all rounded-xl border border-white/10 bg-black/15 px-4 py-3 text-sm text-cyan-200">
+                      {friendCode}
+                    </code>
+                    <button
+                      type="button"
+                      aria-label="Sao chép mã bạn bè"
+                      onClick={() => void copyFriendCode()}
+                      className="grid size-11 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.06] text-ink transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                    >
+                      <Copy aria-hidden="true" className="size-5" />
+                    </button>
+                  </div>
+                  <form
+                    onSubmit={saveFriendCode}
+                    className="mt-4 flex flex-col gap-2 sm:flex-row"
+                  >
+                    <input
+                      aria-label="Mã bạn bè mới"
+                      placeholder="Nhập mã bạn bè mới"
+                      maxLength={32}
+                      value={codeDraft}
+                      onChange={(event) => setCodeDraft(event.target.value)}
+                      className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-black/15 px-4 text-sm text-ink placeholder:text-muted focus:border-cyan-300/40 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={codeBusy || !codeDraft.trim()}
+                      className="min-h-11 rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-4 text-sm font-semibold text-cyan-100 transition-colors hover:bg-cyan-300/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50"
+                    >
+                      Lưu mã mới
+                    </button>
+                  </form>
+                </>
+              )}
+              {codeError && (
+                <p role="alert" className="mt-3 text-sm text-danger">
+                  {codeError}
+                </p>
+              )}
+              {codeNotice && (
+                <p role="status" className="mt-3 text-sm text-cyan-200">
+                  {codeNotice}
                 </p>
               )}
             </div>
