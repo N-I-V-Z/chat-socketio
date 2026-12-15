@@ -238,6 +238,28 @@ async function transition(userId, invitationId, action) {
   };
 }
 
+async function unfriend(userId, friendshipId) {
+  const id = Number(friendshipId);
+  if (!Number.isSafeInteger(id) || id < 1)
+    throw httpError(400, "INVALID_FRIENDSHIP", "Invalid friendship");
+  const where = {
+    friendshipId: id,
+    status: "accepted",
+    [Op.or]: [{ requesterId: userId }, { recipientId: userId }],
+  };
+  const row = await db.Friendship.findOne({ where });
+  if (!row) throw httpError(404, "FRIEND_NOT_FOUND", "Friend not found");
+  const removed = await db.Friendship.destroy({ where });
+  if (!removed) throw httpError(404, "FRIEND_NOT_FOUND", "Friend not found");
+  return {
+    friendshipId: id,
+    otherUserId:
+      Number(row.requesterId) === Number(userId)
+        ? Number(row.recipientId)
+        : Number(row.requesterId),
+  };
+}
+
 async function listNotifications(userId) {
   const rows = await db.Friendship.findAll({
     where: {
@@ -338,6 +360,7 @@ module.exports = {
   list,
   send,
   transition,
+  unfriend,
   listNotifications,
   markNotificationsRead,
 };

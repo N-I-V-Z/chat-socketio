@@ -172,3 +172,36 @@ test("marking friend notifications read is scoped to the correct recipient or re
     db.Friendship.update = update;
   }
 });
+
+test("only a member of an accepted friendship can unfriend", async () => {
+  const findOne = db.Friendship.findOne;
+  const destroy = db.Friendship.destroy;
+  try {
+    db.Friendship.findOne = async ({ where }) => {
+      assert.equal(where.friendshipId, 12);
+      assert.equal(where.status, "accepted");
+      assert.deepEqual(where[require("sequelize").Op.or], [
+        { requesterId: 7 },
+        { recipientId: 7 },
+      ]);
+      return { requesterId: 7, recipientId: 9 };
+    };
+    db.Friendship.destroy = async ({ where }) => {
+      assert.equal(where.status, "accepted");
+      return 1;
+    };
+    assert.deepEqual(await friendships.unfriend(7, 12), {
+      friendshipId: 12,
+      otherUserId: 9,
+    });
+    db.Friendship.findOne = async () => null;
+    db.Friendship.destroy = async () =>
+      assert.fail("must not delete another user's friendship");
+    await assert.rejects(friendships.unfriend(10, 12), {
+      code: "FRIEND_NOT_FOUND",
+    });
+  } finally {
+    db.Friendship.findOne = findOne;
+    db.Friendship.destroy = destroy;
+  }
+});

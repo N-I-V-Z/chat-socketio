@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, UserPlus, X } from "lucide-react";
+import { Check, UserMinus, UserPlus, X } from "lucide-react";
 import {
   actOnFriendInvitation,
   listFriendInvitations,
   lookupFriend,
+  removeFriendship,
   sendFriendInvitation,
 } from "../api";
 import { useToast } from "../../../shared/ui/ToastProvider";
+import Dialog from "../../../shared/ui/Dialog";
 
 const buttonClass =
   "min-h-9 rounded-lg border border-white/15 bg-white/[0.06] px-3 text-xs font-semibold text-ink transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50";
@@ -48,6 +50,8 @@ function FriendshipsPanel({ mode, userId }) {
   const [found, setFound] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [friendToRemove, setFriendToRemove] = useState(null);
+  useEffect(() => setFriendToRemove(null), [mode]);
   const invitationsQuery = useQuery({
     queryKey: ["friend-invitations", userId],
     queryFn: listFriendInvitations,
@@ -60,6 +64,9 @@ function FriendshipsPanel({ mode, userId }) {
         queryKey: ["friend-invitations", userId],
       }),
       queryClient.invalidateQueries({ queryKey: ["chat-users"] }),
+      queryClient.invalidateQueries({
+        queryKey: ["friend-notifications", userId],
+      }),
     ]);
   };
   const search = async (event) => {
@@ -114,6 +121,22 @@ function FriendshipsPanel({ mode, userId }) {
     } catch {
       toast("Không thể xử lý lời mời. Vui lòng thử lại.", "error");
       return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const confirmUnfriend = async () => {
+    if (!friendToRemove) return;
+    setBusy(true);
+    try {
+      await removeFriendship(friendToRemove.invitationId);
+      await refresh();
+      if (Number(found?.userId) === Number(friendToRemove.userId))
+        setFound(null);
+      toast("Đã hủy kết bạn.", "success");
+      setFriendToRemove(null);
+    } catch {
+      toast("Không thể hủy kết bạn. Vui lòng thử lại.", "error");
     } finally {
       setBusy(false);
     }
@@ -187,7 +210,11 @@ function FriendshipsPanel({ mode, userId }) {
       </div>
     );
 
-  const invitations = invitationsQuery.data || { sent: [], received: [] };
+  const invitations = invitationsQuery.data || {
+    sent: [],
+    received: [],
+    friends: [],
+  };
   return (
     <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pb-6 pt-5">
       {invitationsQuery.isPending && (
@@ -264,6 +291,61 @@ function FriendshipsPanel({ mode, userId }) {
           ))}
         </ul>
       </section>
+      <section>
+        <h2 className="text-sm font-bold">
+          Bạn bè ({invitations.friends.length})
+        </h2>
+        {invitations.friends.length === 0 && (
+          <p className="mt-3 text-sm text-muted">Chưa có bạn bè.</p>
+        )}
+        <ul className="mt-3 space-y-2">
+          {invitations.friends.map((item) => (
+            <li
+              key={item.invitationId}
+              className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-3"
+            >
+              <p className="min-w-0 truncate text-sm font-semibold">
+                {item.userName}
+              </p>
+              <ActionIconButton
+                label={`Hủy kết bạn với ${item.userName}`}
+                icon={UserMinus}
+                danger
+                disabled={busy}
+                onClick={() => setFriendToRemove(item)}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
+      <Dialog
+        open={Boolean(friendToRemove)}
+        onOpenChange={(open) => {
+          if (!open && !busy) setFriendToRemove(null);
+        }}
+        title="Hủy kết bạn"
+        description={`Bạn sẽ không thể nhắn tin với ${friendToRemove?.userName || "người này"} cho đến khi kết bạn lại. Tin nhắn cũ vẫn được giữ.`}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setFriendToRemove(null)}
+              className={buttonClass}
+            >
+              Giữ bạn bè
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={confirmUnfriend}
+              className={`${buttonClass} border-rose-300/30 bg-rose-300/10 text-rose-100 hover:bg-rose-300/20`}
+            >
+              Hủy kết bạn
+            </button>
+          </>
+        }
+      />
     </div>
   );
 }

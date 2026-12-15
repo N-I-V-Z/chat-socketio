@@ -64,6 +64,11 @@ export async function actOnFriendInvitation(invitationId, action) {
   return response.data.data;
 }
 
+export async function removeFriendship(friendshipId) {
+  const response = await api.delete(`/api/v1/friends/${friendshipId}`);
+  return response.data.data;
+}
+
 export async function uploadAvatar(file) {
   const response = await api.put("/api/v1/users/me/avatar", file, {
     headers: { "Content-Type": file.type },

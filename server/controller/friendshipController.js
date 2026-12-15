@@ -56,6 +56,14 @@ const markNotificationsRead = asyncHandler(async (req, res) => {
   emit(req, [req.auth.userId]);
   success(res, result);
 });
+const unfriend = asyncHandler(async (req, res) => {
+  const result = await friendships.unfriend(
+    req.auth.userId,
+    req.params.friendshipId,
+  );
+  emit(req, [req.auth.userId, result.otherUserId]);
+  success(res, result);
+});
 const send = asyncHandler(async (req, res) => {
   await limit(req.auth.userId, "send", 10);
   const result = await friendships.send(req.auth.userId, req.body?.friendCode);
@@ -99,6 +107,7 @@ module.exports = {
   list,
   notifications,
   markNotificationsRead,
+  unfriend,
   send,
   accept: action("accept"),
   reject: action("reject"),

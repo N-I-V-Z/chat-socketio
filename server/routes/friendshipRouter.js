@@ -30,5 +30,6 @@ router.delete(
   requireTrustedOrigin,
   controller.cancel,
 );
+router.delete("/:friendshipId", requireTrustedOrigin, controller.unfriend);
 
 module.exports = router;

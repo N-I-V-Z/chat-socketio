@@ -8,13 +8,26 @@ import {
   actOnFriendInvitation,
   listFriendInvitations,
   lookupFriend,
+  removeFriendship,
   sendFriendInvitation,
 } from "../api";
+
+jest.mock("../../../shared/ui/Dialog", () => ({
+  __esModule: true,
+  default: ({ open, title, description, footer }) =>
+    open ? (
+      <section role="dialog" aria-label={title}>
+        <p>{description}</p>
+        {footer}
+      </section>
+    ) : null,
+}));
 
 jest.mock("../api", () => ({
   actOnFriendInvitation: jest.fn(),
   listFriendInvitations: jest.fn(),
   lookupFriend: jest.fn(),
+  removeFriendship: jest.fn(),
   sendFriendInvitation: jest.fn(),
 }));
 
@@ -44,8 +57,10 @@ beforeEach(() => {
   listFriendInvitations.mockResolvedValue({
     received: [{ invitationId: 13, userName: "Bình" }],
     sent: [{ invitationId: 14, userName: "An" }],
+    friends: [{ invitationId: 15, userId: 11, userName: "Chi" }],
   });
   actOnFriendInvitation.mockResolvedValue({ status: "accepted" });
+  removeFriendship.mockResolvedValue({ friendshipId: 15, otherUserId: 11 });
 });
 
 test("finds by code and sends an invitation without editing the current code", async () => {
@@ -111,4 +126,31 @@ test("accepts an incoming invitation directly from code search", async () => {
     expect(actOnFriendInvitation).toHaveBeenCalledWith(13, "accept"),
   );
   expect(await screen.findByText("Đã là bạn bè.")).toBeInTheDocument();
+});
+
+test("shows friends and requires confirmation before unfriending", async () => {
+  let friends = [{ invitationId: 15, userId: 11, userName: "Chi" }];
+  listFriendInvitations.mockImplementation(async () => ({
+    received: [],
+    sent: [],
+    friends,
+  }));
+  removeFriendship.mockImplementation(async () => {
+    friends = [];
+    return { friendshipId: 15, otherUserId: 11 };
+  });
+  show("invitations");
+  expect(
+    await screen.findByRole("heading", { name: "Bạn bè (1)" }),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Hủy kết bạn với Chi" }));
+  expect(removeFriendship).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole("dialog", { name: "Hủy kết bạn" }),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Hủy kết bạn" }));
+  await waitFor(() => expect(removeFriendship).toHaveBeenCalledWith(15));
+  expect(
+    await screen.findByRole("heading", { name: "Bạn bè (0)" }),
+  ).toBeInTheDocument();
 });
