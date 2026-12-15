@@ -9,6 +9,7 @@ const attachmentUploadRouter = require("../routes/attachmentUploadRouter");
 const pushSubscriptionRouter = require("../routes/pushSubscriptionRouter");
 const conversationController = require("../controller/conversationController");
 const messageService = require("../services/messageService");
+const messageController = require("../controller/messageController");
 
 function routeSignatures(router) {
   return router.stack.flatMap((layer) => {
@@ -63,6 +64,37 @@ test("API routes use resource paths and HTTP methods for reads and writes", () =
     "DELETE /:conversationId/messages/:messageId",
     "PUT /:conversationId/read-receipt",
   ]);
+});
+
+test("legacy message history returns 410 without loading the entire conversation", async () => {
+  const original = messageService.getAllMessageOfRoom;
+  let called = false;
+  messageService.getAllMessageOfRoom = async () => {
+    called = true;
+    return [];
+  };
+  try {
+    const result = await new Promise((resolve) => {
+      messageController.listMessages(
+        { auth: { userId: 7 }, query: { receiverId: "9" } },
+        {
+          status(statusCode) {
+            this.statusCode = statusCode;
+            return this;
+          },
+          json(body) {
+            resolve({ statusCode: this.statusCode || 200, body });
+          },
+        },
+        resolve,
+      );
+    });
+    assert.equal(result.statusCode, 410);
+    assert.equal(result.code, "LEGACY_MESSAGES_RETIRED");
+    assert.equal(called, false);
+  } finally {
+    messageService.getAllMessageOfRoom = original;
+  }
 });
 
 test("message endpoint validates after cursor and rejects conflicting cursors", async () => {

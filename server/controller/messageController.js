@@ -12,12 +12,11 @@ function parseReceiverId(value) {
 }
 
 const listMessages = asyncHandler(async (req, res) => {
-  const receiverId = parseReceiverId(req.query?.receiverId);
-  const messages = await messageService.getAllMessageOfRoom(
-    req.auth.userId,
-    receiverId,
+  throw httpError(
+    410,
+    "LEGACY_MESSAGES_RETIRED",
+    "Use GET /api/v1/conversations/:conversationId/messages with a cursor",
   );
-  success(res, messages);
 });
 
 const createMessage = asyncHandler(async (req, res) => {
