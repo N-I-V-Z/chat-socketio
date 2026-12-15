@@ -11,6 +11,7 @@ var _MessageAttachment = require("./MessageAttachment");
 var _AttachmentUpload = require("./AttachmentUpload");
 var _PushSubscription = require("./PushSubscription");
 var _Friendship = require("./Friendship");
+var _Notification = require("./Notification");
 
 function initModels(sequelize) {
   var Message = _Message(sequelize, DataTypes);
@@ -25,6 +26,7 @@ function initModels(sequelize) {
   var AttachmentUpload = _AttachmentUpload(sequelize, DataTypes);
   var PushSubscription = _PushSubscription(sequelize, DataTypes);
   var Friendship = _Friendship(sequelize, DataTypes);
+  var Notification = _Notification(sequelize, DataTypes);
   PushSubscription.belongsTo(Users, { as: "User", foreignKey: "userId" });
   Users.hasMany(PushSubscription, {
     as: "PushSubscriptions",
@@ -93,6 +95,7 @@ function initModels(sequelize) {
     AttachmentUpload,
     PushSubscription,
     Friendship,
+    Notification,
   };
 }
 module.exports = initModels;

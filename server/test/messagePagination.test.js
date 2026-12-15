@@ -7,6 +7,8 @@ const cacheService = require("../services/cacheService");
 const messageService = require("../services/messageService");
 const attachmentService = require("../services/messageAttachmentService");
 db.Friendship.findOne = async () => ({ friendshipId: 1, status: "accepted" });
+require("../services/notificationService").recordMessage = async () =>
+  undefined;
 db.ConversationParticipant.findAll = async () => [{ userId: 7 }, { userId: 9 }];
 
 test("file-only messages attach owned pending files in the message transaction", async () => {

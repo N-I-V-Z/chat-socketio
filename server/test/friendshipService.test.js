@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const db = require("../models");
 const friendships = require("../services/friendshipService");
+const notifications = require("../services/notificationService");
 
 test("friend codes normalize consistently and reject invalid input", () => {
   assert.equal(friendships.normalizeCode("  a1b2-c3d4  "), "A1B2-C3D4");
@@ -36,7 +37,17 @@ test("conversation access requires an accepted friendship, including old convers
 test("a pending invitation can only be accepted by its recipient", async () => {
   const update = db.Friendship.update;
   const findOne = db.Friendship.findOne;
+  const transaction = db.sequelize.transaction;
+  const recordFriend = notifications.recordFriend;
   try {
+    db.sequelize.transaction = async (callback) =>
+      callback({ id: "test-transaction" });
+    notifications.recordFriend = async (type, userId, actorId, subjectId) => {
+      assert.deepEqual(
+        [type, userId, actorId, subjectId],
+        ["friend_accepted", 7, 9, 12],
+      );
+    };
     db.Friendship.update = async (values, { where }) => {
       assert.equal(where.recipientId, 9);
       assert.equal(where.status, "pending");
@@ -53,6 +64,8 @@ test("a pending invitation can only be accepted by its recipient", async () => {
   } finally {
     db.Friendship.update = update;
     db.Friendship.findOne = findOne;
+    db.sequelize.transaction = transaction;
+    notifications.recordFriend = recordFriend;
   }
 });
 

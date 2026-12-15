@@ -2,6 +2,7 @@ const { randomBytes } = require("node:crypto");
 const { Op } = require("sequelize");
 const db = require("../models");
 const httpError = require("../utils/httpError");
+const notifications = require("./notificationService");
 
 function normalizeCode(value) {
   const code = typeof value === "string" ? value.trim().toUpperCase() : "";
@@ -175,11 +176,24 @@ async function send(userId, code) {
       "Friendship already exists",
     );
   try {
-    const row = await db.Friendship.create({
-      ...keys,
-      requesterId: userId,
-      recipientId: target.userId,
-      status: "pending",
+    const row = await db.sequelize.transaction(async (transaction) => {
+      const created = await db.Friendship.create(
+        {
+          ...keys,
+          requesterId: userId,
+          recipientId: target.userId,
+          status: "pending",
+        },
+        { transaction },
+      );
+      await notifications.recordFriend(
+        "friend_invitation",
+        target.userId,
+        userId,
+        created.friendshipId,
+        transaction,
+      );
+      return created;
     });
     return {
       invitationId: row.friendshipId,
@@ -217,12 +231,21 @@ async function transition(userId, invitationId, action) {
   if (!prior)
     throw httpError(404, "INVITATION_NOT_FOUND", "Invitation not found");
   if (action === "accept") {
-    const [count] = await db.Friendship.update(
-      { status: "accepted", acceptedAt: new Date() },
-      { where },
-    );
-    if (!count)
-      throw httpError(404, "INVITATION_NOT_FOUND", "Invitation not found");
+    await db.sequelize.transaction(async (transaction) => {
+      const [count] = await db.Friendship.update(
+        { status: "accepted", acceptedAt: new Date() },
+        { where, transaction },
+      );
+      if (!count)
+        throw httpError(404, "INVITATION_NOT_FOUND", "Invitation not found");
+      await notifications.recordFriend(
+        "friend_accepted",
+        prior.requesterId,
+        prior.recipientId,
+        id,
+        transaction,
+      );
+    });
   } else {
     const count = await db.Friendship.destroy({ where });
     if (!count)

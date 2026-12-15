@@ -1,0 +1,67 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { Op } = require("sequelize");
+const db = require("../models");
+const notifications = require("../services/notificationService");
+
+test("history uses a stable cursor and keeps read message and friendship events", async () => {
+  const findAll = db.Notification.findAll;
+  const count = db.Notification.count;
+  const usersFindAll = db.Users.findAll;
+  const rows = Array.from({ length: 31 }, (_, index) => ({
+    notificationId: 100 - index,
+    userId: 7,
+    actorId: 9,
+    type: index ? "message" : "friend_invitation",
+    createdAt: new Date(),
+    readAt: index ? new Date() : null,
+  }));
+  try {
+    db.Notification.findAll = async ({ where, limit, order }) => {
+      assert.equal(where.userId, 7);
+      assert.deepEqual(where.notificationId?.[Op.lt], 80);
+      assert.equal(limit, 31);
+      assert.deepEqual(order, [["notificationId", "DESC"]]);
+      assert.equal(where[Op.or][1].readAt[Op.ne], null);
+      return rows;
+    };
+    db.Notification.count = async ({ where }) => {
+      assert.equal(where.userId, 7);
+      assert.equal(where.readAt, null);
+      return 2;
+    };
+    db.Users.findAll = async () => [{ userId: 9, userName: "An" }];
+    const page = await notifications.list(7, "80");
+    assert.equal(page.items.length, 30);
+    assert.equal(page.items[0].actorName, "An");
+    assert.equal(page.nextCursor, 71);
+    assert.equal(page.hasMore, true);
+    assert.equal(page.unreadFriendCount, 2);
+    await assert.rejects(notifications.list(7, "invalid"), {
+      code: "INVALID_NOTIFICATION_CURSOR",
+    });
+  } finally {
+    db.Notification.findAll = findAll;
+    db.Notification.count = count;
+    db.Users.findAll = usersFindAll;
+  }
+});
+
+test("reading a conversation updates only its own received notification history", async () => {
+  const update = db.Notification.update;
+  try {
+    db.Notification.update = async (values, { where, transaction }) => {
+      assert.ok(values.readAt instanceof Date);
+      assert.deepEqual(
+        [where.userId, where.conversationId, where.type, where.readAt],
+        [7, 3, "message", null],
+      );
+      assert.equal(where.subjectId[Op.lte], 42);
+      assert.equal(transaction.id, "transaction");
+      return [2];
+    };
+    await notifications.markMessagesRead(7, 3, 42, { id: "transaction" });
+  } finally {
+    db.Notification.update = update;
+  }
+});

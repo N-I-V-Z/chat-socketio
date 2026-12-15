@@ -9,6 +9,7 @@ const { conversationKey, conversationPageKey } = require("./cacheKeys");
 const httpError = require("../utils/httpError");
 const attachmentService = require("./messageAttachmentService");
 const friendshipService = require("./friendshipService");
+const notificationService = require("./notificationService");
 
 const MESSAGE_HISTORY_TTL_SECONDS = 30;
 const MESSAGE_PAGE_SIZE = 30;
@@ -221,6 +222,13 @@ async function sendMessageInTransaction({
           ...(clientMessageId ? { clientMessageId } : {}),
         },
         { transaction },
+      );
+      await notificationService.recordMessage(
+        resolvedReceiverId,
+        senderId,
+        savedMessage.MessageId,
+        resolvedConversationId,
+        transaction,
       );
       for (const [position, attachmentId] of attachmentIds.entries()) {
         const [updated] = await db.MessageAttachment.update(

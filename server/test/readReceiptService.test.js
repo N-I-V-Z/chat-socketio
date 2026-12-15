@@ -3,6 +3,8 @@ const test = require("node:test");
 const { QueryTypes } = require("sequelize");
 const db = require("../models");
 const readReceiptService = require("../services/readReceiptService");
+require("../services/notificationService").markMessagesRead = async () =>
+  undefined;
 db.ConversationParticipant.findAll = async () => [{ userId: 7 }, { userId: 9 }];
 db.Friendship.findOne = async () => ({ friendshipId: 1, status: "accepted" });
 

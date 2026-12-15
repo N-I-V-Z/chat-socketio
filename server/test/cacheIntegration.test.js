@@ -8,6 +8,8 @@ const conversationService = require("../services/conversationService");
 const messageService = require("../services/messageService");
 const userService = require("../services/userService");
 const presenceService = require("../services/presenceService");
+const notificationService = require("../services/notificationService");
+notificationService.recordMessage = async () => undefined;
 const friendshipService = require("../services/friendshipService");
 
 test("conversation cache keys are stable regardless of participant order", () => {

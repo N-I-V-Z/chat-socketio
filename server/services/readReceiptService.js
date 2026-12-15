@@ -2,6 +2,7 @@ const { QueryTypes } = require("sequelize");
 const db = require("../models");
 const httpError = require("../utils/httpError");
 const friendshipService = require("./friendshipService");
+const notificationService = require("./notificationService");
 
 function parseId(value, code, message) {
   const parsed = Number(value);
@@ -143,6 +144,13 @@ async function markConversationRead(userId, conversationId, upToMessageId) {
         transaction,
         type: QueryTypes.INSERT,
       },
+    );
+
+    await notificationService.markMessagesRead(
+      currentUserId,
+      currentConversationId,
+      cursorMessageId,
+      transaction,
     );
 
     const [clock] = await db.sequelize.query("SELECT GETDATE() AS [readAt];", {
