@@ -37,6 +37,7 @@ async function getUnreadSummary(userId) {
     LEFT JOIN [dbo].[Message] AS [m]
       ON [m].[ConversationId] = [self].[conversationId]
       AND [m].[SenderId] <> [self].[userId]
+      AND [m].[deletedAt] IS NULL
     LEFT JOIN [dbo].[MessageReadReceipts] AS [receipt]
       ON [receipt].[MessageId] = [m].[MessageId]
       AND [receipt].[UserId] = [self].[userId]

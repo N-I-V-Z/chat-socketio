@@ -22,6 +22,7 @@ test("unread summary is scoped to the requesting user and normalizes SQL counts"
     assert.match(sql, /MessageReadReceipts/);
     assert.match(sql, /MAX\(\[m\]\.\[Timestamp\]\) AS \[latestMessageAt\]/);
     assert.match(sql, /\[sender\]\.\[userName\] AS \[peerName\]/);
+    assert.match(sql, /\[m\]\.\[deletedAt\] IS NULL/);
     assert.equal(options.replacements.userId, 7);
     assert.equal(options.type, QueryTypes.SELECT);
     return [

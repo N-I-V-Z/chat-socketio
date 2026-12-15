@@ -35,6 +35,15 @@ function useChatRealtimeMessages({ socket, queryClient, currentUserIdRef }) {
     };
     const handleMessageChanged = (event) => {
       applyMessageChange(queryClient, currentUserIdRef.current, event);
+      if (
+        event?.deletedAt != null &&
+        Number(event.senderId) !== currentUserIdRef.current &&
+        Number(event.receiverId) === currentUserIdRef.current
+      ) {
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.unreadSummary(currentUserIdRef.current),
+        });
+      }
     };
     const handlePresenceChanged = (event) => {
       const userId = Number(event?.userId);
