@@ -177,7 +177,7 @@ npm --prefix server ci
 npm --prefix client ci
 ```
 
-Run formatting on staged files with `npm run format:staged`, or run tests and the build with `npm run validate`.
+Run formatting on staged files with `npm run format:staged`, or run tests and the build with `npm run validate`. Pull requests to `main` run the same validation in GitHub Actions without deployment credentials. Protect `main` with the `validate` check required before merge; only the separate push-to-`main` workflow deploys.
 
 `npm start` in the server applies pending migrations automatically. To run migrations manually, use `npm run db:migrate`; to undo the latest migration, use `npm run db:migrate:undo`. The initial baseline migration intentionally does not drop tables when undone, so it cannot accidentally delete data in an existing database.
 
