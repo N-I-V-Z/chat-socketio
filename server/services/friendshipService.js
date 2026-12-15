@@ -43,6 +43,26 @@ async function isFriend(first, second, transaction) {
   return Boolean(row);
 }
 
+async function acceptedFriendIds(userId) {
+  const id = Number(userId);
+  const rows = await db.Friendship.findAll({
+    where: {
+      status: "accepted",
+      [Op.or]: [{ lowerUserId: id }, { higherUserId: id }],
+    },
+    attributes: ["lowerUserId", "higherUserId"],
+  });
+  return [
+    ...new Set(
+      rows.map((row) =>
+        Number(row.lowerUserId) === id
+          ? Number(row.higherUserId)
+          : Number(row.lowerUserId),
+      ),
+    ),
+  ];
+}
+
 async function requireFriend(first, second, transaction) {
   if (!(await isFriend(first, second, transaction)))
     throw httpError(404, "CONVERSATION_NOT_FOUND", "Conversation not found");
@@ -376,6 +396,7 @@ module.exports = {
   generateCode,
   pair,
   isFriend,
+  acceptedFriendIds,
   requireFriend,
   requireConversationFriendship,
   updateCode,
