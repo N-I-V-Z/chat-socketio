@@ -6,7 +6,7 @@ docker_user="${2:?Docker Hub username is required}"
 [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid image tag' >&2; exit 2; }
 [[ "$docker_user" =~ ^[a-zA-Z0-9_-]+$ ]] || { echo 'Invalid Docker Hub username' >&2; exit 2; }
 
-cd "$HOME/apps/chat-app"
+cd "${CHAT_DEPLOY_APP_DIR:-$HOME/apps/chat-app}"
 compose_file="$PWD/docker-compose.yml"
 [[ -f "$compose_file" ]] || { echo 'VPS Compose file is missing' >&2; exit 2; }
 
@@ -32,12 +32,17 @@ compose() {
 
 cleanup() {
   local exit_status=$?
+  local rollback_failed=0
   if [[ "$rollback_needed" == 1 ]]; then
     echo 'Readiness failed; restoring previous images' >&2
     write_override "$previous_server" "$previous_client"
     if ! compose up -d --no-deps --pull never server client; then
       echo 'Rollback failed; inspect the VPS immediately' >&2
+      rollback_failed=1
     fi
+  fi
+  if [[ "$rollback_failed" == 0 && -n "$previous_server" && -n "$previous_client" ]]; then
+    docker image rm "$previous_server" "$previous_client" >/dev/null 2>&1 || true
   fi
   rm -rf -- "$scratch"
   exit "$exit_status"
@@ -50,9 +55,13 @@ client_container="$(docker compose -f "$compose_file" ps -q client)"
   echo 'Both existing application containers are required for rollback' >&2
   exit 2
 }
-previous_server="$(docker inspect --format '{{.Config.Image}}' "$server_container")"
-previous_client="$(docker inspect --format '{{.Config.Image}}' "$client_container")"
-[[ -n "$previous_server" && -n "$previous_client" ]] || exit 2
+server_image_id="$(docker inspect --format '{{.Image}}' "$server_container")"
+client_image_id="$(docker inspect --format '{{.Image}}' "$client_container")"
+[[ -n "$server_image_id" && -n "$client_image_id" ]] || exit 2
+previous_server="chat-rollback-server:${tag:0:12}"
+previous_client="chat-rollback-client:${tag:0:12}"
+docker tag "$server_image_id" "$previous_server"
+docker tag "$client_image_id" "$previous_client"
 
 IFS= read -r docker_password
 printf '%s' "$docker_password" | docker --config "$scratch/docker" login -u "$docker_user" --password-stdin
