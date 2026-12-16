@@ -5,6 +5,26 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 
+test("staging and worker preserve facade entry points", () => {
+  const facade = require("../services/attachmentUploadService");
+  const staging = require("../services/attachmentStagingService");
+  const worker = require("../services/attachmentWorker");
+  for (const name of [
+    "create",
+    "writeChunk",
+    "complete",
+    "get",
+    "list",
+    "cancel",
+    "reservedBytesFor",
+    "parseRange",
+    "CHUNK_SIZE",
+  ])
+    assert.equal(facade[name], staging[name]);
+  for (const name of ["startWorker", "processJob", "tick"])
+    assert.equal(facade[name], worker[name]);
+});
+
 test("storage session persistence adds nullable recovery fields", async () => {
   const db = require("../models");
   const fields = db.AttachmentUpload.rawAttributes;
