@@ -24,7 +24,9 @@ test("deployment uses immutable images, pinned SSH host and rollback", () => {
   assert.match(workflow, /StrictHostKeyChecking=yes/);
   assert.match(workflow, /concurrency:/);
   assert.match(workflow, /environment: production/);
-  assert.match(script, /127\.0\.0\.1:5000\/readyz/);
+  assert.match(workflow, /secrets\.REACT_APP_API_ROOT/);
+  assert.match(workflow, /secrets\.CLIENT_URL/);
+  assert.match(script, /\$\{api_root\}\/readyz/);
   assert.match(script, /rollback/);
   assert.match(script, /docker compose/);
   assert.match(script, /--pull never/);

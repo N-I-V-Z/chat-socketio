@@ -67,7 +67,7 @@ fi
       );
       fs.writeFileSync(
         path.join(binDir, "curl"),
-        "#!/usr/bin/env bash\nexit 1\n",
+        '#!/usr/bin/env bash\necho "$*" >> "$DEPLOY_LOG"\nexit 1\n',
       );
       fs.writeFileSync(
         path.join(binDir, "sleep"),
@@ -81,7 +81,7 @@ fi
         bash,
         [
           "-c",
-          'export PATH="$FAKE_BIN:$PATH"; bash "$DEPLOY_SCRIPT" "$DEPLOY_TAG" nivz0911',
+          'export PATH="$FAKE_BIN:$PATH"; bash "$DEPLOY_SCRIPT" "$DEPLOY_TAG" nivz0911 https://api.example.test https://chat.example.test',
         ],
         {
           input: "test-password\n",
@@ -104,6 +104,7 @@ fi
       assert.match(operations, new RegExp(`chat-socketio-server:${tag}`));
       assert.match(operations, /image: chat-rollback-server:/);
       assert.match(operations, /image: chat-rollback-client:/);
+      assert.match(operations, /https:\/\/api\.example\.test\/readyz/);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

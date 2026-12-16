@@ -3,8 +3,12 @@ set -euo pipefail
 
 tag="${1:?Commit SHA is required}"
 docker_user="${2:?Docker Hub username is required}"
+api_root="${3:?Public API origin is required}"
+client_root="${4:?Public client origin is required}"
 [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid image tag' >&2; exit 2; }
 [[ "$docker_user" =~ ^[a-zA-Z0-9_-]+$ ]] || { echo 'Invalid Docker Hub username' >&2; exit 2; }
+[[ "$api_root" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || { echo 'Invalid API origin' >&2; exit 2; }
+[[ "$client_root" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || { echo 'Invalid client origin' >&2; exit 2; }
 
 cd "${CHAT_DEPLOY_APP_DIR:-$HOME/apps/chat-app}"
 compose_file="$PWD/docker-compose.yml"
@@ -75,8 +79,8 @@ rollback_needed=1
 compose up -d --no-deps --pull never server client
 
 for attempt in {1..20}; do
-  if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:5000/readyz >/dev/null \
-    && curl --fail --silent --show-error --max-time 3 http://127.0.0.1:3000/ >/dev/null; then
+  if curl --fail --silent --show-error --max-time 3 "${api_root}/readyz" >/dev/null \
+    && curl --fail --silent --show-error --max-time 3 "${client_root}/" >/dev/null; then
     rollback_needed=0
     echo "Deployment $tag is ready"
     exit 0
