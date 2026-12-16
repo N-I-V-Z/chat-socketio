@@ -99,6 +99,8 @@ Kafka events contain identifiers rather than message bodies. Consumers load the 
 
 The authenticated conversation API exposes unread counts per peer and accepts a `upToMessageId` cursor to mark messages read. The cursor must belong to the conversation, and receipt writes are idempotent. Existing messages are backfilled as read for current participants during migration because their historical read state is unknown. The chat marks a cursor after its message becomes sufficiently visible, displays unread badges beside contacts, and shows “Đã xem” for the latest outgoing message the other participant has read. Group-chat UI is not included.
 
+`GET /api/v1/messages` is retired and returns `410 LEGACY_MESSAGES_RETIRED` because it loaded an entire conversation. Use `GET /api/v1/conversations/:conversationId/messages?beforeMessageId=<cursor>` instead; the cursor route returns at most 30 messages per page. The legacy `POST /api/v1/messages` remains available for older clients.
+
 Participants can search message text within their current conversation using `GET /api/v1/conversations/:conversationId/messages/search?q=...&beforeMessageId=...`. Queries are trimmed and must contain 2–100 characters. Results include the sender and timestamp, with at most 30 matches per page and an exclusive `nextCursor` for older matches. Search reads the database, including messages not loaded in the browser, and does not mark results as read. Check query latency with production-sized conversations before choosing a full-text index.
 
 - `GET /api/v1/users` lists users available to the authenticated user with a current `isOnline` flag; `GET /api/v1/users/me` returns the current user.
@@ -177,7 +179,11 @@ npm --prefix server ci
 npm --prefix client ci
 ```
 
-Run formatting on staged files with `npm run format:staged`, or run tests and the build with `npm run validate`.
+Run formatting on staged files with `npm run format:staged`, or run tests and the build with `npm run validate`. Pull requests to `main` run the same validation in GitHub Actions without deployment credentials. Protect `main` with the `validate` check required before merge; only the separate push-to-`main` workflow deploys.
+
+The deploy workflow keeps the existing SSH connection and its current `VPS_HOST`, `VPS_PORT` and `VPS_USERNAME` secrets; it does not require new SSH secrets. It builds images tagged with the full commit SHA and passes a temporary Compose image override to the VPS, so the separate VPS Compose file can keep its existing image declarations. A failed readiness check restores the image references used by the previous containers. The Docker Hub login on the VPS uses temporary credentials that are removed after the deploy script exits. The current SSH method disables host-key verification; review that choice before using it for other servers.
+
+Review the [separate VPS configuration](docs/operations/vps-config-review.md) before merging this deployment change, especially Instabox port exposure. Deployment readiness uses the existing public API and client origins.
 
 `npm start` in the server applies pending migrations automatically. To run migrations manually, use `npm run db:migrate`; to undo the latest migration, use `npm run db:migrate:undo`. The initial baseline migration intentionally does not drop tables when undone, so it cannot accidentally delete data in an existing database.
 

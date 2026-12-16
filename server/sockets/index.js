@@ -4,6 +4,7 @@ const presenceService = require("../services/presenceService");
 const redisConnection = require("../services/redisConnection");
 const db = require("../models");
 const { userRoom } = require("../utils/chatUtils");
+const { emitPresence } = require("../services/presenceFanout");
 const registerCallHandlers = require("./callHandlers");
 const metrics = require("../services/metrics");
 
@@ -64,10 +65,7 @@ function registerSockets(
             userId,
             userName,
           );
-          io.emit("presenceChanged", {
-            userId: Number(userId),
-            isOnline: true,
-          });
+          return emitPresence(io, userId, true);
         }
       })
       .catch((error) =>
@@ -119,10 +117,7 @@ function registerSockets(
               userId,
               userName,
             );
-            io.emit("presenceChanged", {
-              userId: Number(userId),
-              isOnline: false,
-            });
+            return emitPresence(io, userId, false);
           }
         })
         .catch((error) =>

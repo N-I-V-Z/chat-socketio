@@ -2,6 +2,9 @@ require("dotenv").config({
   path: require("node:path").resolve(__dirname, "../../.env"),
 });
 
+const { validateProductionConfig } = require("./runtimeConfig");
+const runtimeConfig = validateProductionConfig(process.env);
+
 const databaseConfig = {
   username: process.env.DB_USER || "sa",
   password: process.env.DB_PASSWORD || "",
@@ -11,8 +14,8 @@ const databaseConfig = {
   dialect: "mssql",
   dialectOptions: {
     options: {
-      encrypt: process.env.DB_ENCRYPT === "true",
-      trustServerCertificate: true,
+      encrypt: runtimeConfig.dbEncrypt,
+      trustServerCertificate: runtimeConfig.dbTrustServerCertificate,
     },
   },
 };

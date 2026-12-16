@@ -1,125 +1,56 @@
-name: CI/CD Pipeline
+name: Build and deploy
 
 on:
   push:
     branches: ["main"]
 
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
-
+    environment: production
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
-
-      # 1. BUILD & PUSH CLIENT
-      - name: Build and push Client Docker image
-        run: |
-          docker build --pull --no-cache \
-            --build-arg REACT_APP_API_ROOT="${{ secrets.REACT_APP_API_ROOT }}" \
-            --build-arg CLIENT_URL="${{ secrets.CLIENT_URL }}" \
-            -t nivz0911/chat-socketio-client:latest ./client
-          docker push nivz0911/chat-socketio-client:latest
-
-      # 2. BUILD & PUSH SERVER
-      - name: Build and push Server Docker image
-        run: |
-          docker build --pull --no-cache -t nivz0911/chat-socketio-server:latest ./server
-          docker push nivz0911/chat-socketio-server:latest
-
-      # 3. DEPLOY LÊN VPS
-      - name: Deploy to VPS via SSH
+      - name: Build and push immutable images
         env:
+          IMAGE_TAG: ${{ github.sha }}
+          API_ROOT: ${{ secrets.REACT_APP_API_ROOT }}
+        run: |
+          set -euo pipefail
+          docker build --pull --build-arg REACT_APP_API_ROOT="$API_ROOT" \
+            -t "nivz0911/chat-socketio-client:$IMAGE_TAG" ./client
+          docker push "nivz0911/chat-socketio-client:$IMAGE_TAG"
+          docker build --pull -t "nivz0911/chat-socketio-server:$IMAGE_TAG" ./server
+          docker push "nivz0911/chat-socketio-server:$IMAGE_TAG"
+      - name: Deploy and verify
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
           VPS_USERNAME: ${{ secrets.VPS_USERNAME }}
-          VPS_HOST: ${{ secrets.VPS_HOST }}
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
           DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
-
+          API_ROOT: ${{ secrets.REACT_APP_API_ROOT }}
+          CLIENT_URL: ${{ secrets.CLIENT_URL }}
         run: |
           set -euo pipefail
-
-          # Kiểm tra Docker credentials
-          : "${DOCKER_USERNAME:?Missing DOCKER_USERNAME}"
-          : "${DOCKER_PASSWORD:?Missing DOCKER_PASSWORD}"
-
-          # Tạo file credentials tạm
-          umask 077
-          printf '%s\n%s\n' "$DOCKER_USERNAME" "$DOCKER_PASSWORD" > .docker-auth
-
-          # Upload credentials lên VPS
-          scp -P "$VPS_PORT" \
-            -o StrictHostKeyChecking=no \
-            .docker-auth \
-            "$VPS_USERNAME@$VPS_HOST:~/"
-
-          # Tạo deploy script
-          cat << 'EOF' > deploy_script.sh
-          set -euo pipefail
-
-          # Đăng nhập Docker Hub trên VPS
-          cd ~/apps/chat-app
-
-          AUTH_FILE="$HOME/.docker-auth"
-          trap 'rm -f "$AUTH_FILE"' EXIT
-
-          IFS= read -r DOCKER_USERNAME < "$AUTH_FILE"
-          IFS= read -r DOCKER_PASSWORD < <(sed -n '2p' "$AUTH_FILE")
-
-          echo "$DOCKER_PASSWORD" | docker login \
-            -u "$DOCKER_USERNAME" \
-            --password-stdin
-
-          unset DOCKER_PASSWORD
-
-          echo "Docker login successful!"
-
-          # Chỉ pull image ứng dụng; retry lỗi mạng tạm thời từ registry/CDN.
-          pull_with_retry() {
-            local service="$1"
-            local attempt
-            for attempt in 1 2 3; do
-              echo "Pulling $service (attempt $attempt/3)..."
-              if docker compose pull "$service"; then
-                return 0
-              fi
-              if [ "$attempt" -eq 3 ]; then
-                echo "Failed to pull $service after 3 attempts" >&2
-                return 1
-              fi
-              sleep $((attempt * 10))
-            done
-          }
-
-          pull_with_retry server
-          pull_with_retry client
-
-          # Deploy
-          echo "Deploying containers..."
-          docker compose up -d --no-deps --pull never server client
-
-          # Kiểm tra container
-          docker compose ps
-
-          # Dọn image cũ sau khi deploy thành công
-          docker image prune -f
-
-          echo "Deployment completed!"
-          EOF
-
-          # Thực thi SSH
-          ssh -p "$VPS_PORT" \
-            -o StrictHostKeyChecking=no \
-            -o PubkeyAuthentication=no \
-            -o PasswordAuthentication=no \
+          : "${DOCKER_PASSWORD:?Configure DOCKER_PASSWORD}"
+          [[ "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$DOCKER_USERNAME" =~ ^[a-zA-Z0-9_-]+$ ]]
+          [[ "$API_ROOT" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]]
+          [[ "$CLIENT_URL" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]]
+          scp -P "$VPS_PORT" -o StrictHostKeyChecking=no \
+            scripts/deploy-vps.sh "$VPS_USERNAME@$VPS_HOST:apps/chat-app/deploy-vps.sh"
+          printf '%s\n' "$DOCKER_PASSWORD" | ssh -p "$VPS_PORT" \
+            -o StrictHostKeyChecking=no -o PubkeyAuthentication=no -o PasswordAuthentication=no \
             "$VPS_USERNAME@$VPS_HOST" \
-            'bash -s' < deploy_script.sh
-
-          # Xóa credentials tạm trên GitHub Runner
-          rm -f .docker-auth deploy_script.sh
+            "bash apps/chat-app/deploy-vps.sh '$IMAGE_TAG' '$DOCKER_USERNAME' '$API_ROOT' '$CLIENT_URL'"

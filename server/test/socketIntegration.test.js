@@ -13,6 +13,7 @@ const presence = require("../services/presenceService");
 const audit = require("../services/auditLogService");
 const calls = require("../services/callSessionService");
 const rateLimiter = require("../services/rateLimiter");
+const friendshipService = require("../services/friendshipService");
 
 function waitForPresence(socket, userId, isOnline) {
   return new Promise((resolve, reject) => {
@@ -43,6 +44,7 @@ test("real Socket.IO handshake rejects inactive users and signaling validates ca
     recordEvent: audit.recordEvent,
     authorizeSignal: calls.authorizeSignal,
     allow: rateLimiter.allow,
+    acceptedFriendIds: friendshipService.acceptedFriendIds,
   };
   db.Users.findByPk = async (id) => ({
     userId: Number(id),
@@ -59,6 +61,8 @@ test("real Socket.IO handshake rejects inactive users and signaling validates ca
     throw Object.assign(new Error("forbidden"), { code: "CALL_FORBIDDEN" });
   };
   rateLimiter.allow = async () => true;
+  friendshipService.acceptedFriendIds = async (id) =>
+    Number(id) === 1 || Number(id) === 2 ? [Number(id) === 1 ? 2 : 1] : [];
   const app = createApp({ readiness: async () => true });
   const server = http.createServer(app);
   const io = new Server(server);
@@ -79,6 +83,10 @@ test("real Socket.IO handshake rejects inactive users and signaling validates ca
     };
     const active = open(1);
     await once(active, "connect");
+    const outsider = open(4);
+    await once(outsider, "connect");
+    const outsiderEvents = [];
+    outsider.on("presenceChanged", (event) => outsiderEvents.push(event));
     const onlineEvent = waitForPresence(active, 2, true);
     const watcher = open(2);
     await once(watcher, "connect");
@@ -86,6 +94,11 @@ test("real Socket.IO handshake rejects inactive users and signaling validates ca
     const offlineEvent = waitForPresence(active, 2, false);
     watcher.disconnect();
     assert.deepEqual(await offlineEvent, { userId: 2, isOnline: false });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(
+      outsiderEvents.some((event) => event.userId === 2),
+      false,
+    );
     const inactive = open(3);
     const [failure] = await once(inactive, "connect_error");
     assert.equal(failure.data.code, "INVALID_ACCESS_TOKEN");
@@ -106,6 +119,7 @@ test("real Socket.IO handshake rejects inactive users and signaling validates ca
     audit.recordEvent = original.recordEvent;
     calls.authorizeSignal = original.authorizeSignal;
     rateLimiter.allow = original.allow;
+    friendshipService.acceptedFriendIds = original.acceptedFriendIds;
     if (priorSecret === undefined) delete process.env.JWT_ACCESS_SECRET;
     else process.env.JWT_ACCESS_SECRET = priorSecret;
   }
