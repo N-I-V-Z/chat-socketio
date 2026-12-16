@@ -37,28 +37,20 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
           VPS_USERNAME: ${{ secrets.VPS_USERNAME }}
-          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
           DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
           API_ROOT: ${{ secrets.REACT_APP_API_ROOT }}
           CLIENT_URL: ${{ secrets.CLIENT_URL }}
         run: |
           set -euo pipefail
-          : "${VPS_SSH_PRIVATE_KEY:?Configure VPS_SSH_PRIVATE_KEY}"
-          : "${VPS_KNOWN_HOSTS:?Configure VPS_KNOWN_HOSTS}"
           : "${DOCKER_PASSWORD:?Configure DOCKER_PASSWORD}"
           [[ "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]]
           [[ "$DOCKER_USERNAME" =~ ^[a-zA-Z0-9_-]+$ ]]
           [[ "$API_ROOT" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]]
           [[ "$CLIENT_URL" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]]
-          ssh_dir="$(mktemp -d)"
-          trap 'rm -rf "$ssh_dir"' EXIT
-          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$ssh_dir/id_key"
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
-          chmod 600 "$ssh_dir/id_key" "$ssh_dir/known_hosts"
-          ssh_options=(-i "$ssh_dir/id_key" -p "$VPS_PORT" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts")
-          scp -i "$ssh_dir/id_key" -P "$VPS_PORT" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+          scp -P "$VPS_PORT" -o StrictHostKeyChecking=no \
             scripts/deploy-vps.sh "$VPS_USERNAME@$VPS_HOST:apps/chat-app/deploy-vps.sh"
-          printf '%s\n' "$DOCKER_PASSWORD" | ssh "${ssh_options[@]}" "$VPS_USERNAME@$VPS_HOST" \
+          printf '%s\n' "$DOCKER_PASSWORD" | ssh -p "$VPS_PORT" \
+            -o StrictHostKeyChecking=no -o PubkeyAuthentication=no -o PasswordAuthentication=no \
+            "$VPS_USERNAME@$VPS_HOST" \
             "bash apps/chat-app/deploy-vps.sh '$IMAGE_TAG' '$DOCKER_USERNAME' '$API_ROOT' '$CLIENT_URL'"

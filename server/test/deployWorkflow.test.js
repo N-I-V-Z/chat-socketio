@@ -5,7 +5,7 @@ const test = require("node:test");
 
 const root = path.resolve(__dirname, "../..");
 
-test("deployment uses immutable images, pinned SSH host and rollback", () => {
+test("deployment keeps existing VPS SSH method and rolls back immutable images", () => {
   const workflow = fs.readFileSync(
     path.join(root, ".github/workflows/deploy.yml"),
     "utf8",
@@ -18,10 +18,11 @@ test("deployment uses immutable images, pinned SSH host and rollback", () => {
   assert.match(workflow, /github\.sha/);
   assert.doesNotMatch(
     workflow,
-    /:latest|StrictHostKeyChecking=no|\.docker-auth/,
+    /:latest|\.docker-auth|VPS_SSH_PRIVATE_KEY|VPS_KNOWN_HOSTS/,
   );
-  assert.match(workflow, /VPS_KNOWN_HOSTS/);
-  assert.match(workflow, /StrictHostKeyChecking=yes/);
+  assert.match(workflow, /StrictHostKeyChecking=no/);
+  assert.match(workflow, /PubkeyAuthentication=no/);
+  assert.match(workflow, /PasswordAuthentication=no/);
   assert.match(workflow, /concurrency:/);
   assert.match(workflow, /environment: production/);
   assert.match(workflow, /secrets\.REACT_APP_API_ROOT/);

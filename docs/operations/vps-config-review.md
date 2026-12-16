@@ -9,14 +9,14 @@ Tài liệu này dựa trên `docker compose config` và `docker compose ps` c�
 3. Thuộc tính `version: '3.8'` trong Compose VPS tạo cảnh báo obsolete. Có thể xóa dòng này khi chỉnh file lần tới; nó không ảnh hưởng việc chạy hiện tại.
 4. `MSSQL_PID: Developer` hiện có trong Compose VPS. Xác nhận edition và điều kiện cấp phép phù hợp với mục đích sử dụng trước khi chuyển edition; việc đổi edition có thể đòi hỏi kiểm tra dữ liệu và dung lượng.
 5. `COOKIE_SECURE: "true"` đã có. Bản server mới bật `DB_ENCRYPT` trong production theo mặc định. Chế độ `DB_TRUST_SERVER_CERTIFICATE=true` vẫn được dùng cho chứng chỉ SQL tự ký hiện tại; khi đã cài chứng chỉ được tin cậy và xác nhận hostname kết nối, đặt `DB_TRUST_SERVER_CERTIFICATE=false` rồi kiểm tra `/readyz`.
-6. Thiết lập `VPS_SSH_PRIVATE_KEY` và `VPS_KNOWN_HOSTS` theo [README](../../README.md) trước khi merge. Workflow deploy mới sẽ dừng nếu thiếu hai secret này.
+6. Workflow deploy tiếp tục dùng cách SSH và ba secret `VPS_HOST`, `VPS_PORT`, `VPS_USERNAME` hiện có; không cần bổ sung SSH secret mới.
 
 ## Kiểm tra sau thay đổi
 
 - `docker compose ps` cho thấy `db`, `kafka` và `server` healthy; healthcheck qua tên miền Instabox và `curl -fsS https://5000-agq5gg3qtdxpwrkzecxbotghnq.instabox.tech/readyz` trả HTTP 200.
 - Kiểm tra từ một mạng bên ngoài rằng Instabox vẫn không cho truy cập 1433/29092. Việc Docker bind `0.0.0.0` trong `docker compose ps` không thay thế phép kiểm tra này.
 - Đăng nhập, tải hội thoại, gửi tin và mở cuộc gọi trên trình duyệt sau khi server mới chạy.
-- Thử SSH với host key đã xác minh trước khi merge. Không lấy kết quả `ssh-keyscan` chưa đối chiếu fingerprint làm nguồn tin cậy duy nhất.
+- Kiểm tra đường SSH hiện tại vẫn hoạt động với GitHub Actions khi nhánh được merge.
 
 ## Dữ liệu và dung lượng
 
