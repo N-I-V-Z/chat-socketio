@@ -183,6 +183,8 @@ Run formatting on staged files with `npm run format:staged`, or run tests and th
 
 The deploy workflow requires GitHub Actions secrets `VPS_SSH_PRIVATE_KEY` and `VPS_KNOWN_HOSTS` before merging a deployment change. Install the public half of a dedicated SSH key for the deployment user on the VPS, store only its private half in `VPS_SSH_PRIVATE_KEY`, and verify the VPS SSH host fingerprint through a trusted channel before storing the exact host-key line (including `[host]:port` for a nonstandard port) in `VPS_KNOWN_HOSTS`. The workflow builds images tagged with the full commit SHA and passes a temporary Compose image override to the VPS; the separate VPS Compose file can keep its existing image declarations. A failed readiness check restores the image references used by the previous containers. The Docker Hub login on the VPS uses temporary credentials that are removed after the deploy script exits.
 
+Review the [separate VPS Compose configuration](docs/operations/vps-config-review.md) before merging this deployment change, especially the SQL Server/Kafka published ports, container healthcheck and new SSH secrets.
+
 `npm start` in the server applies pending migrations automatically. To run migrations manually, use `npm run db:migrate`; to undo the latest migration, use `npm run db:migrate:undo`. The initial baseline migration intentionally does not drop tables when undone, so it cannot accidentally delete data in an existing database.
 
 ## Configuration

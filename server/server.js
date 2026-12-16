@@ -2,6 +2,8 @@
   path: require("node:path").resolve(__dirname, "../.env"),
 });
 
+require("./config/runtimeConfig").validateProductionConfig(process.env);
+
 if (
   !process.env.JWT_ACCESS_SECRET ||
   Buffer.byteLength(process.env.JWT_ACCESS_SECRET) < 32
