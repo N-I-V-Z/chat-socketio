@@ -227,11 +227,12 @@ const useChatCalls = ({ socket, receiverIdRef, toast, onPeerSelected }) => {
         toast("Đang kết nối lại. Vui lòng thử gọi sau.", "info");
         return;
       }
+      const targetPeerId = receiverIdRef.current;
       clearTimeout(ringTimerRef.current);
       ringTimerRef.current = setTimeout(() => {
         if (callIdRef.current)
           socket.emit("callEnded", {
-            to: receiverIdRef.current,
+            to: targetPeerId,
             callId: callIdRef.current,
           });
         callIdRef.current = null;
@@ -241,7 +242,7 @@ const useChatCalls = ({ socket, receiverIdRef, toast, onPeerSelected }) => {
       socket.emit(
         "videoCallRequest",
         {
-          to: receiverIdRef.current,
+          to: targetPeerId,
           video,
         },
         (result) => {
