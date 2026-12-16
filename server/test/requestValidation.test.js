@@ -77,6 +77,21 @@ test("body schemas reject extra fields and invalid text", async () => {
     );
 });
 
+test("legacy create and edit reject text over 4000 raw characters before trimming", async () => {
+  const message = "x".repeat(4000) + " ";
+  for (const [body, params, bodySchema] of [
+    [{ receiverId: "2", message }, undefined, schema.legacyMessage],
+    [{ message }, { conversationId: "3", messageId: "4" }, schema.edit],
+  ]) {
+    const error = await check(
+      { ...(params ? { params: schema.mutation } : {}), body: bodySchema },
+      { ...(params ? { params } : {}), body },
+    );
+    assert.equal(error?.statusCode, 400);
+    assert.equal(error?.code, "INVALID_MESSAGE");
+  }
+});
+
 test("notification cursor array fails before service invocation", async () => {
   const notificationService = require("../services/notificationService");
   const original = notificationService.list;

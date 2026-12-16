@@ -10,7 +10,7 @@ const search = z.object({
   q: z.string().trim().min(2).max(100),
   beforeMessageId: id.optional(),
 });
-const text = z.string().trim().min(1).max(4000);
+const text = z.string().max(4000).trim().min(1);
 const uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
 const legacyMessage = z.strictObject({ receiverId: id, message: text });
 const conversationMessage = z
