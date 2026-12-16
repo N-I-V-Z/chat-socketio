@@ -4,7 +4,10 @@ const { success } = require("../utils/apiResponse");
 const { userRoom } = require("../utils/chatUtils");
 
 const list = asyncHandler(async (req, res) => {
-  success(res, await notifications.list(req.auth.userId, req.query.beforeId));
+  success(
+    res,
+    await notifications.list(req.auth.userId, req.validated.query.beforeId),
+  );
 });
 
 const markFriendRead = asyncHandler(async (req, res) => {

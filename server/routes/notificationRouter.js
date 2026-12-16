@@ -2,9 +2,18 @@ const router = require("express").Router();
 const requireAccessToken = require("../middleware/requireAccessToken");
 const requireTrustedOrigin = require("../middleware/requireTrustedOrigin");
 const controller = require("../controller/notificationController");
+const validate = require("../middleware/validateRequest");
+const { notificationQuery } = require("../validation/chat");
 
 router.use(requireAccessToken);
-router.get("/", controller.list);
+router.get(
+  "/",
+  validate(
+    { query: notificationQuery },
+    { beforeId: "INVALID_NOTIFICATION_CURSOR" },
+  ),
+  controller.list,
+);
 router.post("/read", requireTrustedOrigin, controller.markFriendRead);
 
 module.exports = router;

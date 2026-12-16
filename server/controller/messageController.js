@@ -20,8 +20,8 @@ const listMessages = asyncHandler(async (req, res) => {
 });
 
 const createMessage = asyncHandler(async (req, res) => {
-  const receiverId = parseReceiverId(req.body?.receiverId);
-  const message = req.body?.message;
+  const receiverId = req.validated.body.receiverId;
+  const message = req.validated.body.message;
 
   if (typeof message !== "string" || !message.trim() || message.length > 4000) {
     throw httpError(
