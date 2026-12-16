@@ -1,4 +1,4 @@
-﻿require("dotenv").config({
+require("dotenv").config({
   path: require("node:path").resolve(__dirname, "../.env"),
 });
 
@@ -23,7 +23,7 @@ const auditLogService = require("./services/auditLogService");
 const logger = require("./services/logger");
 const metrics = require("./services/metrics");
 const attachmentService = require("./services/messageAttachmentService");
-const attachmentUploadService = require("./services/attachmentUploadService");
+const attachmentWorker = require("./services/attachmentWorker");
 
 let adapterReady = false;
 let stopAdapter = null;
@@ -118,7 +118,7 @@ async function startServer() {
     adapterRetry.unref?.();
     await chatEventPipeline.start();
     stopRetention = auditLogService.startRetentionCleanup();
-    stopAttachmentWorker = await attachmentUploadService.startWorker();
+    stopAttachmentWorker = await attachmentWorker.startWorker();
     attachmentCleanupTimer = setInterval(
       () => {
         void attachmentService
