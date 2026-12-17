@@ -1,0 +1,28 @@
+# Release health dashboard and alerts
+
+`/metrics` requires `METRICS_TOKEN` as a bearer token and checks readiness before returning metrics. Configure a collector to scrape it over a private path or authenticated proxy. The repository does not install a collector or activate alerts on the VPS. Use `/readyz` as a separate HTTP probe so an unavailable dependency remains visible even when `/metrics` returns 503.
+
+The queries below are proposed starting thresholds. Tune them after collecting a baseline. Keep `service`/`instance` labels in the collector; application metrics deliberately contain no user ID, message text, file name, conversation ID or URL path.
+
+| Dashboard panel / alert | Query and initial trigger                                                                                                   | Owner    | First response                                                                                                                                                |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Readiness               | HTTP probe of `/readyz` fails for 2 minutes; show `chat_dependency_ready` by dependency                                     | Operator | Check `/livez`, then DB, Redis and Kafka health. Inspect server logs by request ID. Do not restart SQL Server before checking disk and memory.                |
+| Outbox delivery age     | `chat_outbox_oldest_pending_age_seconds > 60` for 5 minutes                                                                 | Backend  | Check Kafka availability, producer errors and outbox retry codes. Compare oldest age with `chat_outbox_publish_failures_total` rate.                          |
+| Outbox publish errors   | `increase(chat_outbox_publish_failures_total[5m]) > 0`                                                                      | Backend  | Inspect Kafka broker and application logs. Confirm retry scheduling and whether age keeps rising.                                                             |
+| Kafka consumer lag      | `max(chat_kafka_consumer_lag) > 100` for 5 minutes                                                                          | Backend  | Check consumer status, broker health and processing errors. Confirm lag falls before closing incident.                                                        |
+| Upload queue age        | `chat_upload_oldest_queued_age_seconds > 120` for 5 minutes                                                                 | Backend  | Check worker process, file storage availability and staging capacity.                                                                                         |
+| Upload job failures     | `increase(chat_upload_job_failures_total[5m]) > 0` or `increase(chat_upload_worker_tick_failures_total[5m]) > 0`            | Backend  | Review worker logs and failed/uncertain upload rows. For uncertain results, check remote storage before retrying or deleting.                                 |
+| Staging free space      | `chat_upload_staging_free_bytes < 1073741824` for 2 minutes                                                                 | Operator | Check staging volume free space and abandoned sessions. The upload admission rule also reserves 1 GiB. Increase capacity or clean up verified orphaned files. |
+| HTTP server errors      | `sum(increase(chat_http_5xx_total[5m])) >= 5`                                                                               | Backend  | Split panel by `method`, inspect recent requests and dependency readiness, then reproduce the failing route using request IDs.                                |
+| Search latency          | `histogram_quantile(0.95, sum by (le) (rate(chat_query_duration_seconds_bucket{query="search"}[5m]))) > 1` for 10 minutes   | Backend  | Run the read-only chat query benchmark on a representative DB; inspect plan and logical reads before adding an index.                                         |
+| Unread summary latency  | `histogram_quantile(0.95, sum by (le) (rate(chat_query_duration_seconds_bucket{query="unread"}[5m]))) > 0.5` for 10 minutes | Backend  | Check conversation size, query plan and SQL Server load with the read-only benchmark.                                                                         |
+
+The oldest-age gauges report zero when no work is pending. A missing time series is **not** a healthy zero: alert separately if the authenticated scrape fails or `up == 0` for 2 minutes. The HTTP 5xx counter includes `/readyz` failures. Query histograms time the full authorized service operation, including friendship and membership checks; their p95 is not pure SQL execution time. Compare with the SQL benchmark when diagnosing a regression.
+
+## Release smoke check
+
+1. Verify `/livez` is 200 and `/readyz` is 200 after startup.
+2. Fetch `/metrics` with the token from a trusted operator machine. Confirm all panel metric names above appear. Do not paste the token into logs or this repository.
+3. Check that the collector receives fresh samples and that the readiness probe works independently of `/metrics`.
+4. Send a test message and upload a small file; confirm outbox age and upload queue age return to zero and Kafka lag settles.
+5. Record observed values and adjust thresholds after real traffic. Verify alert routing to the named owner with a test alert.

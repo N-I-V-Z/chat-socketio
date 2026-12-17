@@ -349,6 +349,9 @@ test("upstream session worker defers a temporary storage outage without discardi
 });
 
 test("cancel after storage READY stays uncertain when cleanup credentials are missing", async () => {
+  const metrics = require("../services/metrics");
+  const before = await metrics.uploadJobFailures.get();
+  const previous = before.values[0]?.value || 0;
   const service = require("../services/attachmentUploadService");
   const attachments = require("../services/messageAttachmentService");
   const sessions = require("../services/fileStorageUploadSession");
@@ -387,6 +390,8 @@ test("cancel after storage READY stays uncertain when cleanup credentials are mi
     await service.processJob(row);
     assert.equal(row.status, "uncertain");
     assert.equal(row.errorCode, "UPLOAD_CANCELED");
+    const after = await metrics.uploadJobFailures.get();
+    assert.equal(after.values[0].value, previous + 1);
   } finally {
     sessions.uploadSession = originalUpload;
     attachments.storageConfig = originalConfig;

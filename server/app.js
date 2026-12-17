@@ -30,7 +30,8 @@ function createApp({ io, readiness } = {}) {
       req.get("x-request-id") || require("node:crypto").randomUUID();
     res.setHeader("x-request-id", req.requestId);
     const started = Date.now();
-    res.on("finish", () =>
+    res.on("finish", () => {
+      if (res.statusCode >= 500) metrics.http5xx.inc({ method: req.method });
       logger.info(
         {
           requestId: req.requestId,
@@ -40,8 +41,8 @@ function createApp({ io, readiness } = {}) {
           durationMs: Date.now() - started,
         },
         "HTTP request",
-      ),
-    );
+      );
+    });
     next();
   });
   app.get("/metrics", async (req, res, next) => {

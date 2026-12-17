@@ -1,10 +1,12 @@
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs/promises");
+const os = require("node:os");
 const { Op } = require("sequelize");
 const db = require("../models");
 const httpError = require("../utils/httpError");
 const attachments = require("./messageAttachmentService");
 const logger = require("./logger");
+const metrics = require("./metrics");
 const videoFaststart = require("./videoFaststart");
 const storageSessions = require("./fileStorageUploadSession");
 const {
@@ -17,6 +19,22 @@ let activeJobs = 0;
 let timer;
 let ticking = false;
 let lastCleanup = 0;
+let lastCapacitySample = 0;
+
+async function sampleUploadCapacity() {
+  const oldest = await db.AttachmentUpload.findOne({
+    attributes: ["createdAt"],
+    where: { status: "queued" },
+    order: [["createdAt", "ASC"]],
+  });
+  metrics.uploadOldestQueuedAge.set(
+    oldest
+      ? Math.max(0, (Date.now() - new Date(oldest.createdAt).getTime()) / 1000)
+      : 0,
+  );
+  const disk = await fs.statfs(process.env.CHAT_UPLOAD_TMP_DIR || os.tmpdir());
+  metrics.uploadStagingFreeBytes.set(Number(disk.bavail) * Number(disk.bsize));
+}
 async function processJob(row) {
   const uploadId = row.uploadId;
   if (locks.has(uploadId)) return;
@@ -188,6 +206,8 @@ async function processJob(row) {
       .catch((saveError) =>
         logger.error({ err: saveError, uploadId }, "Upload status save failed"),
       );
+    if (["failed", "uncertain"].includes(row.status))
+      metrics.uploadJobFailures.inc();
   } finally {
     if (!["uncertain", "uploading"].includes(row.status)) {
       await fs.rm(filePath(uploadId), { force: true }).catch(() => {});
@@ -201,6 +221,12 @@ async function tick() {
   if (ticking) return;
   ticking = true;
   try {
+    if (Date.now() - lastCapacitySample >= 30000) {
+      lastCapacitySample = Date.now();
+      await sampleUploadCapacity().catch((error) =>
+        logger.warn({ err: error }, "Attachment capacity sample unavailable"),
+      );
+    }
     if (activeJobs < 2) {
       const rows = await db.AttachmentUpload.findAll({
         where: {
@@ -257,6 +283,7 @@ async function tick() {
         });
     }
   } catch (error) {
+    metrics.uploadWorkerTickFailures.inc();
     logger.error({ err: error }, "Attachment upload worker tick failed");
   } finally {
     ticking = false;

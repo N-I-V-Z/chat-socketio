@@ -6,6 +6,7 @@ const { conversationKey, conversationPageKey } = require("./cacheKeys");
 const httpError = require("../utils/httpError");
 const attachmentService = require("./messageAttachmentService");
 const friendshipService = require("./friendshipService");
+const metrics = require("./metrics");
 const { toPlainMessage } = require("./messageView");
 const MESSAGE_HISTORY_TTL_SECONDS = 30;
 const MESSAGE_PAGE_SIZE = 30;
@@ -184,7 +185,7 @@ function getMessagePageAfter(userId, conversationId, afterMessageId) {
   return getMessagePage(userId, conversationId, null, afterMessageId);
 }
 
-async function searchMessages(
+async function searchMessagesInternal(
   userId,
   conversationId,
   query,
@@ -221,6 +222,15 @@ async function searchMessages(
     hasMore,
     nextCursor: hasMore ? Number(items[items.length - 1].MessageId) : null,
   };
+}
+
+async function searchMessages(...args) {
+  const stop = metrics.chatQueryDuration.startTimer({ query: "search" });
+  try {
+    return await searchMessagesInternal(...args);
+  } finally {
+    stop();
+  }
 }
 
 async function getAllMessageOfRoom(userId, receiverId) {
