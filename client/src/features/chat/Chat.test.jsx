@@ -1198,7 +1198,15 @@ test("shows the unread count beside the matching contact", async () => {
           path === "/api/v1/users"
             ? [{ userId: 9, userName: "member" }]
             : path === "/api/v1/conversations/unread-summary"
-              ? [{ conversationId: 55, peerUserId: 9, unreadCount: 2 }]
+              ? [
+                  {
+                    conversationId: 55,
+                    peerUserId: 9,
+                    peerName: "member",
+                    unreadCount: 2,
+                    latestMessageAt: null,
+                  },
+                ]
               : { items: [], hasMore: false, nextCursor: null },
       },
     }),

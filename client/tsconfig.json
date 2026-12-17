@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "es2020",
+    "module": "esnext",
+    "moduleResolution": "node",
+    "lib": ["es2020", "dom"],
+    "allowJs": true,
+    "checkJs": true,
+    "strict": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "types": []
+  },
+  "files": [
+    "src/features/chat/types.ts",
+    "src/features/chat/normalizers.ts",
+    "src/features/chat/api.js",
+    "src/shared/api/queryKeys.js",
+    "src/shared/config/process-env.d.ts"
+  ]
+}

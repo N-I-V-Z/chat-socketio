@@ -8,7 +8,7 @@
     "test:server": "npm --prefix server test",
     "test:client": "npm --prefix client test -- --watchAll=false",
     "build:client": "npm --prefix client run build",
-    "validate": "npm run test:server && npm run test:client && npm run build:client"
+    "validate": "npm run test:server && npm run test:client && npm --prefix client run check-types && npm run build:client"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx,json,css,scss,md,yml,yaml,html}": "prettier --write"
