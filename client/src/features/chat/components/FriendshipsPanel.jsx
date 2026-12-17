@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, UserMinus, UserPlus, X } from "lucide-react";
+import { Check, ShieldBan, UserMinus, UserPlus, X } from "lucide-react";
 import {
   actOnFriendInvitation,
+  blockUser,
   listFriendInvitations,
   lookupFriend,
   removeFriendship,
@@ -52,7 +53,11 @@ function FriendshipsPanel({ mode, userId }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [friendToRemove, setFriendToRemove] = useState(null);
-  useEffect(() => setFriendToRemove(null), [mode]);
+  const [userToBlock, setUserToBlock] = useState(null);
+  useEffect(() => {
+    setFriendToRemove(null);
+    setUserToBlock(null);
+  }, [mode]);
   const invitationsQuery = useQuery({
     queryKey: ["friend-invitations", userId],
     queryFn: listFriendInvitations,
@@ -140,6 +145,51 @@ function FriendshipsPanel({ mode, userId }) {
       setBusy(false);
     }
   };
+  const confirmBlock = async () => {
+    if (!userToBlock) return;
+    setBusy(true);
+    try {
+      await blockUser(userToBlock.userId);
+      if (Number(found?.userId) === Number(userToBlock.userId)) setFound(null);
+      await refresh();
+      setUserToBlock(null);
+      toast("Đã chặn người dùng.", "success");
+    } catch {
+      toast("Không thể chặn người dùng. Vui lòng thử lại.", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const blockDialog = (
+    <Dialog
+      open={Boolean(userToBlock)}
+      onOpenChange={(open) => {
+        if (!open && !busy) setUserToBlock(null);
+      }}
+      title="Chặn người dùng"
+      description={`Chặn ${userToBlock?.userName || "người này"} sẽ hủy quan hệ bạn bè hoặc lời mời hiện có. Hai người sẽ không thể tìm mã của nhau, nhắn tin hay gọi điện cho đến khi bỏ chặn. Tin nhắn cũ vẫn được giữ.`}
+      footer={
+        <>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setUserToBlock(null)}
+            className={buttonClass}
+          >
+            Giữ nguyên
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={confirmBlock}
+            className={`${buttonClass} border-rose-300/30 bg-rose-300/10 text-rose-100 hover:bg-rose-300/20`}
+          >
+            Xác nhận chặn
+          </button>
+        </>
+      }
+    />
+  );
   if (mode === "add")
     return (
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-6 pt-5">
@@ -176,29 +226,38 @@ function FriendshipsPanel({ mode, userId }) {
                 <p className="mt-1 text-xs text-muted">Đã là bạn bè.</p>
               )}
             </div>
-            {found.relationship === "none" && (
+            <div className="flex shrink-0 gap-2">
+              {found.relationship === "none" && (
+                <ActionIconButton
+                  label="Gửi lời mời"
+                  icon={UserPlus}
+                  disabled={busy}
+                  onClick={send}
+                />
+              )}
+              {found.relationship === "received" && (
+                <ActionIconButton
+                  label="Đồng ý lời mời"
+                  icon={Check}
+                  disabled={busy}
+                  onClick={async () => {
+                    if (await act(found.invitationId, "accept"))
+                      setFound({
+                        ...found,
+                        relationship: "friend",
+                        invitationId: null,
+                      });
+                  }}
+                />
+              )}
               <ActionIconButton
-                label="Gửi lời mời"
-                icon={UserPlus}
+                label={`Chặn ${found.userName}`}
+                icon={ShieldBan}
+                danger
                 disabled={busy}
-                onClick={send}
+                onClick={() => setUserToBlock(found)}
               />
-            )}
-            {found.relationship === "received" && (
-              <ActionIconButton
-                label="Đồng ý lời mời"
-                icon={Check}
-                disabled={busy}
-                onClick={async () => {
-                  if (await act(found.invitationId, "accept"))
-                    setFound({
-                      ...found,
-                      relationship: "friend",
-                      invitationId: null,
-                    });
-                }}
-              />
-            )}
+            </div>
           </section>
         )}
         {error && (
@@ -206,6 +265,7 @@ function FriendshipsPanel({ mode, userId }) {
             {error}
           </p>
         )}
+        {blockDialog}
       </div>
     );
 
@@ -260,6 +320,13 @@ function FriendshipsPanel({ mode, userId }) {
                   disabled={busy}
                   onClick={() => act(item.invitationId, "reject")}
                 />
+                <ActionIconButton
+                  label={`Chặn ${item.userName}`}
+                  icon={ShieldBan}
+                  danger
+                  disabled={busy}
+                  onClick={() => setUserToBlock(item)}
+                />
               </div>
             </li>
           ))}
@@ -279,13 +346,22 @@ function FriendshipsPanel({ mode, userId }) {
               className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-3"
             >
               <p className="truncate text-sm font-semibold">{item.userName}</p>
-              <ActionIconButton
-                label="Gỡ lời mời"
-                icon={X}
-                danger
-                disabled={busy}
-                onClick={() => act(item.invitationId, "cancel")}
-              />
+              <div className="flex shrink-0 gap-2">
+                <ActionIconButton
+                  label="Gỡ lời mời"
+                  icon={X}
+                  danger
+                  disabled={busy}
+                  onClick={() => act(item.invitationId, "cancel")}
+                />
+                <ActionIconButton
+                  label={`Chặn ${item.userName}`}
+                  icon={ShieldBan}
+                  danger
+                  disabled={busy}
+                  onClick={() => setUserToBlock(item)}
+                />
+              </div>
             </li>
           ))}
         </ul>
@@ -306,13 +382,22 @@ function FriendshipsPanel({ mode, userId }) {
               <p className="min-w-0 truncate text-sm font-semibold">
                 {item.userName}
               </p>
-              <ActionIconButton
-                label={`Hủy kết bạn với ${item.userName}`}
-                icon={UserMinus}
-                danger
-                disabled={busy}
-                onClick={() => setFriendToRemove(item)}
-              />
+              <div className="flex shrink-0 gap-2">
+                <ActionIconButton
+                  label={`Hủy kết bạn với ${item.userName}`}
+                  icon={UserMinus}
+                  danger
+                  disabled={busy}
+                  onClick={() => setFriendToRemove(item)}
+                />
+                <ActionIconButton
+                  label={`Chặn ${item.userName}`}
+                  icon={ShieldBan}
+                  danger
+                  disabled={busy}
+                  onClick={() => setUserToBlock(item)}
+                />
+              </div>
             </li>
           ))}
         </ul>
@@ -345,6 +430,7 @@ function FriendshipsPanel({ mode, userId }) {
           </>
         }
       />
+      {blockDialog}
     </div>
   );
 }
