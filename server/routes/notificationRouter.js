@@ -6,6 +6,7 @@ const validate = require("../middleware/validateRequest");
 const { notificationQuery } = require("../validation/chat");
 
 router.use(requireAccessToken);
+router.get("/unread-count", controller.unreadCount);
 router.get(
   "/",
   validate(

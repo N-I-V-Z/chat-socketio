@@ -65,3 +65,21 @@ test("reading a conversation updates only its own received notification history"
     db.Notification.update = update;
   }
 });
+
+test("lightweight friend badge count is scoped to the authenticated user", async () => {
+  const count = db.Notification.count;
+  try {
+    db.Notification.count = async ({ where }) => {
+      assert.equal(where.userId, 7);
+      assert.equal(where.readAt, null);
+      assert.deepEqual(where.type[Op.in], [
+        "friend_invitation",
+        "friend_accepted",
+      ]);
+      return 4;
+    };
+    assert.equal(await notifications.unreadFriendCount(7), 4);
+  } finally {
+    db.Notification.count = count;
+  }
+});

@@ -10,6 +10,12 @@ const list = asyncHandler(async (req, res) => {
   );
 });
 
+const unreadCount = asyncHandler(async (req, res) => {
+  success(res, {
+    unreadFriendCount: await notifications.unreadFriendCount(req.auth.userId),
+  });
+});
+
 const markFriendRead = asyncHandler(async (req, res) => {
   const result = await notifications.markFriendRead(req.auth.userId);
   if (result.readCount)
@@ -20,4 +26,4 @@ const markFriendRead = asyncHandler(async (req, res) => {
   success(res, result);
 });
 
-module.exports = { list, markFriendRead };
+module.exports = { list, unreadCount, markFriendRead };
