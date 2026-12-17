@@ -6,6 +6,7 @@ const attachmentController = require("../controller/attachmentController");
 const attachmentUploadController = require("../controller/attachmentUploadController");
 const validate = require("../middleware/validateRequest");
 const schema = require("../validation/chat");
+const preferenceController = require("../controller/conversationPreferenceController");
 const codes = {
   conversationId: "INVALID_CONVERSATION_ID",
   otherUserId: "INVALID_USER_ID",
@@ -77,6 +78,12 @@ router.put(
   "/:conversationId/read-receipt",
   validate({ params: schema.conversation, body: schema.receipt }, codes),
   conversationController.updateConversationReadReceipt,
+);
+router.get("/:conversationId/preferences", preferenceController.get);
+router.post(
+  "/:conversationId/preferences",
+  requireTrustedOrigin,
+  preferenceController.set,
 );
 
 module.exports = router;

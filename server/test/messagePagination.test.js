@@ -3,6 +3,7 @@ const test = require("node:test");
 const { Op } = require("sequelize");
 const db = require("../models");
 db.UserBlock.findOne = async () => null;
+db.ConversationPreference.update = async () => [0];
 const auditLogService = require("../services/auditLogService");
 const cacheService = require("../services/cacheService");
 const messageService = require("../services/messageService");
@@ -16,6 +17,7 @@ test("file-only messages attach owned pending files in the message transaction",
   const attachmentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const transaction = { id: "attachment-transaction" };
   const updates = [];
+  const archiveUpdates = [];
   const restores = [
     replace(db.sequelize, "transaction", async (callback) =>
       callback(transaction),
@@ -27,6 +29,10 @@ test("file-only messages attach owned pending files in the message transaction",
     replace(db.MessageAttachment, "findAll", async () => [{ attachmentId }]),
     replace(db.MessageAttachment, "update", async (values, options) => {
       updates.push({ values, options });
+      return [1];
+    }),
+    replace(db.ConversationPreference, "update", async (values, options) => {
+      archiveUpdates.push({ values, options });
       return [1];
     }),
     replace(db.Message, "create", async (values, options) => {
@@ -52,6 +58,13 @@ test("file-only messages attach owned pending files in the message transaction",
     assert.equal(updates.length, 1);
     assert.equal(updates[0].values.MessageId, 77);
     assert.equal(updates[0].options.transaction, transaction);
+    assert.deepEqual(archiveUpdates[0].values, { archived: false });
+    assert.deepEqual(archiveUpdates[0].options.where, {
+      userId: 9,
+      conversationId: 8,
+      archived: true,
+    });
+    assert.equal(archiveUpdates[0].options.transaction, transaction);
   } finally {
     restores.reverse().forEach((restore) => restore());
   }

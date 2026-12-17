@@ -7,6 +7,7 @@ const {
 function harness(
   statusCode,
   activeFamilies = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"],
+  mutedConversationIds = [],
 ) {
   const calls = { sends: [], deleted: [] };
   const sender = createPushNotificationService({
@@ -31,6 +32,10 @@ function harness(
       RefreshToken: {
         findAll: async () => activeFamilies.map((familyId) => ({ familyId })),
       },
+      ConversationPreference: {
+        findAll: async () =>
+          mutedConversationIds.map((conversationId) => ({ conversationId })),
+      },
     },
     webPush: {
       setVapidDetails: () => {},
@@ -45,11 +50,13 @@ function harness(
     },
     getUnreadSummary: async () => [
       {
+        conversationId: 55,
         unreadCount: 2,
         peerName: "An",
         latestMessageAt: "2026-12-14T09:00:00.000Z",
       },
       {
+        conversationId: 56,
         unreadCount: 3,
         peerName: "Bình",
         latestMessageAt: "2026-12-14T10:00:00.000Z",
@@ -81,6 +88,24 @@ test("push sender delivers the total, sender names and latest time", async () =>
     calls.sends[0].subscription.endpoint,
     "https://fcm.googleapis.com/fcm/send/1",
   );
+});
+
+test("muted conversation does not trigger Web Push or enter another conversation's summary", async () => {
+  const { sender, calls } = harness(
+    undefined,
+    ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"],
+    [55],
+  );
+  await sender.notifyUser(9, 55);
+  assert.equal(calls.sends.length, 0);
+  await sender.notifyUser(9, 56);
+  assert.deepEqual(calls.sends[0].payload, {
+    type: "unread-summary",
+    unreadCount: 3,
+    senderNames: ["Bình"],
+    otherSenderCount: 0,
+    latestMessageAt: "2026-12-14T10:00:00.000Z",
+  });
 });
 
 test("invalid optional VAPID configuration disables push without crashing chat startup", () => {

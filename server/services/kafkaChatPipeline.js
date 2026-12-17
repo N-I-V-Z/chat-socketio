@@ -310,7 +310,7 @@ function createChatEventPipeline({
       for (const userId of recipientUserIds) {
         if (userId === senderId) continue;
         try {
-          await pushNotifier.notifyUser(userId);
+          await pushNotifier.notifyUser(userId, conversationId);
         } catch (error) {
           logger.warn(
             { code: errorCode(error) },

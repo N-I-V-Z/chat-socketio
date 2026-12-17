@@ -84,10 +84,20 @@ function createPushNotificationService({
     }
   }
 
-  async function notifyUser(userId) {
+  async function notifyUser(userId, conversationId = null) {
     const activeSubscriptions = await activeSubscriptionsFor(userId);
     if (!activeSubscriptions?.length) return;
-    const summary = await getUnreadSummary(userId);
+    const mutedRows = await db.ConversationPreference.findAll({
+      attributes: ["conversationId"],
+      where: { userId, muted: true },
+    });
+    const mutedIds = new Set(
+      mutedRows.map((row) => Number(row.conversationId)),
+    );
+    if (conversationId !== null && mutedIds.has(Number(conversationId))) return;
+    const summary = (await getUnreadSummary(userId)).filter(
+      (item) => !mutedIds.has(Number(item.conversationId)),
+    );
     const unreadCount = summary.reduce(
       (sum, item) => sum + Number(item.unreadCount || 0),
       0,

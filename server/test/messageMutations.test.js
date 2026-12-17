@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const db = require("../models");
 db.UserBlock.findOne = async () => null;
+db.ConversationPreference.update = async () => [0];
 const messageService = require("../services/messageService");
 const conversationController = require("../controller/conversationController");
 db.Friendship.findOne = async () => ({ friendshipId: 1, status: "accepted" });

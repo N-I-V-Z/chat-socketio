@@ -10,6 +10,7 @@ const httpError = require("../utils/httpError");
 const attachmentService = require("./messageAttachmentService");
 const friendshipService = require("./friendshipService");
 const notificationService = require("./notificationService");
+const preferences = require("./conversationPreferenceService");
 const { toPlainMessage, withReplySummary } = require("./messageView");
 
 async function recordMessageCreated({
@@ -191,6 +192,12 @@ async function sendMessageInTransaction({
         resolvedConversationId,
         transaction,
       );
+      if (Number(resolvedReceiverId) !== Number(senderId))
+        await preferences.clearArchiveForIncoming(
+          resolvedReceiverId,
+          resolvedConversationId,
+          transaction,
+        );
       for (const [position, attachmentId] of attachmentIds.entries()) {
         const [updated] = await db.MessageAttachment.update(
           {
@@ -286,8 +293,18 @@ async function sendMessageInTransaction({
   );
 }
 
-async function addMessageToConversation(senderId, conversationId, message, options = {}) {
-  return sendMessageInTransaction({ senderId, conversationId, message, ...options });
+async function addMessageToConversation(
+  senderId,
+  conversationId,
+  message,
+  options = {},
+) {
+  return sendMessageInTransaction({
+    senderId,
+    conversationId,
+    message,
+    ...options,
+  });
 }
 
 async function addMessage(senderId, receiverId, message) {
