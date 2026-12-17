@@ -9,19 +9,24 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import NotificationBell from "./NotificationBell";
+import { queryKeys } from "../api/queryKeys";
+import { notifyNotificationChange } from "./notificationHistoryCache";
 import {
   getUnreadSummary,
   getNotificationPage,
+  getUnreadFriendCount,
   markFriendNotificationsRead,
 } from "../../features/chat/api";
 
 jest.mock("../../features/chat/api", () => ({
   getUnreadSummary: jest.fn(),
   getNotificationPage: jest.fn(),
+  getUnreadFriendCount: jest.fn(),
   markFriendNotificationsRead: jest.fn(),
 }));
 
 beforeEach(() => {
+  getUnreadFriendCount.mockResolvedValue(0);
   getNotificationPage.mockResolvedValue({
     items: [],
     nextCursor: null,
@@ -73,6 +78,9 @@ test("bell includes invitations and acceptances and marks them read on open", as
     hasMore: false,
     unreadFriendCount: items.filter((item) => !item.readAt).length,
   }));
+  getUnreadFriendCount.mockImplementation(
+    async () => items.filter((item) => !item.readAt).length,
+  );
   markFriendNotificationsRead.mockImplementation(async () => {
     items = items.map((item) => ({
       ...item,
@@ -105,6 +113,75 @@ test("bell includes invitations and acceptances and marks them read on open", as
     ).toBeTruthy(),
   );
   expect(screen.getByText(/đã gửi lời mời kết bạn/)).toBeTruthy();
+});
+
+test("history stays unloaded until the bell opens", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <NotificationBell userId={7} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(getUnreadFriendCount).toHaveBeenCalledTimes(1));
+  expect(getNotificationPage).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /Thông báo/ }));
+  await waitFor(() => expect(getNotificationPage).toHaveBeenCalledTimes(1));
+});
+
+test("an event refreshes only the first loaded history page", async () => {
+  getUnreadSummary.mockResolvedValue([]);
+  const item = (notificationId) => ({
+    notificationId,
+    type: "message",
+    actorId: 9,
+    actorName: "An",
+    createdAt: new Date().toISOString(),
+    readAt: new Date().toISOString(),
+  });
+  const olderPage = {
+    items: [item(1)],
+    nextCursor: null,
+    hasMore: false,
+    unreadFriendCount: 0,
+  };
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(queryKeys.notificationHistory(7), {
+    pages: [
+      { items: [item(2)], nextCursor: 2, hasMore: true, unreadFriendCount: 0 },
+      olderPage,
+    ],
+    pageParams: [null, 2],
+  });
+  getNotificationPage.mockResolvedValue({
+    items: [item(3), item(2)],
+    nextCursor: null,
+    hasMore: false,
+    unreadFriendCount: 0,
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <NotificationBell userId={7} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(getNotificationPage).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /Thông báo/ }));
+  await waitFor(() => expect(getNotificationPage).toHaveBeenCalledTimes(1));
+  act(() => notifyNotificationChange(queryClient, 7));
+  await waitFor(() => expect(getNotificationPage).toHaveBeenCalledTimes(2));
+  expect(
+    getNotificationPage.mock.calls.every(([args]) => args.pageParam === null),
+  ).toBe(true);
+  expect(
+    queryClient.getQueryData(queryKeys.notificationHistory(7)).pages[1],
+  ).toBe(olderPage);
 });
 
 test("accepted invitation notification opens the new friend's chat", async () => {

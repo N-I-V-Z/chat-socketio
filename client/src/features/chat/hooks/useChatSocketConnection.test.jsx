@@ -33,6 +33,7 @@ test("syncs only after reconnect and aborts pending work on disconnect", async (
   const chatSocket = socket();
   const queryClient = {
     invalidateQueries: jest.fn(),
+    setQueryData: jest.fn(),
     removeQueries: jest.fn(),
   };
   const toast = jest.fn();
@@ -46,6 +47,10 @@ test("syncs only after reconnect and aborts pending work on disconnect", async (
     }),
   );
   act(() => chatSocket.fire("connect"));
+  expect(queryClient.setQueryData).toHaveBeenCalledWith(
+    ["notification-refresh", 7],
+    expect.any(Function),
+  );
   expect(syncCachedConversations).not.toHaveBeenCalled();
   act(() => chatSocket.fire("disconnect", "transport close"));
   act(() => chatSocket.fire("connect"));

@@ -10,6 +10,7 @@ import {
 } from "../api";
 import { useToast } from "../../../shared/ui/ToastProvider";
 import Dialog from "../../../shared/ui/Dialog";
+import { notifyNotificationChange } from "../../../shared/notifications/notificationHistoryCache";
 
 const buttonClass =
   "min-h-9 rounded-lg border border-white/15 bg-white/[0.06] px-3 text-xs font-semibold text-ink transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50";
@@ -59,14 +60,12 @@ function FriendshipsPanel({ mode, userId }) {
   });
 
   const refresh = async () => {
+    notifyNotificationChange(queryClient, userId);
     await Promise.all([
       queryClient.invalidateQueries({
         queryKey: ["friend-invitations", userId],
       }),
       queryClient.invalidateQueries({ queryKey: ["chat-users"] }),
-      queryClient.invalidateQueries({
-        queryKey: ["notification-history", userId],
-      }),
     ]);
   };
   const search = async (event) => {

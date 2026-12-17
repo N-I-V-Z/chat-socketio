@@ -36,6 +36,7 @@ import useChatUploads from "./hooks/useChatUploads";
 import useChatSocketConnection from "./hooks/useChatSocketConnection";
 import useChatRealtimeMessages from "./hooks/useChatRealtimeMessages";
 import { useToast } from "../../shared/ui/ToastProvider";
+import { notifyNotificationChange } from "../../shared/notifications/notificationHistoryCache";
 
 const EMPTY_MESSAGES = [];
 const EMPTY_USERS = [];
@@ -90,11 +91,25 @@ const Chat = () => {
     receiverIdRef.current = from;
     setIsMobileConversationOpen(true);
   }, []);
-  const { localVideoRef, remoteVideoRef, remoteAudioRef, isCallModalVisible,
-    calling, callHasVideo, incomingCall, requestCall, handleCallCancel,
-    handleCallingCancel, acceptIncomingCall, rejectIncomingCall } = useChatCalls({
-      socket, receiverIdRef, toast, onPeerSelected: onCallPeerSelected,
-    });
+  const {
+    localVideoRef,
+    remoteVideoRef,
+    remoteAudioRef,
+    isCallModalVisible,
+    calling,
+    callHasVideo,
+    incomingCall,
+    requestCall,
+    handleCallCancel,
+    handleCallingCancel,
+    acceptIncomingCall,
+    rejectIncomingCall,
+  } = useChatCalls({
+    socket,
+    receiverIdRef,
+    toast,
+    onPeerSelected: onCallPeerSelected,
+  });
 
   const currentUserIdRef = useRef(currentUserId);
   currentUserIdRef.current = currentUserId;
@@ -109,22 +124,18 @@ const Chat = () => {
     const refreshFriends = () => {
       void queryClient.invalidateQueries({ queryKey: ["chat-users"] });
       void queryClient.invalidateQueries({ queryKey: ["friend-invitations"] });
-      void queryClient.invalidateQueries({
-        queryKey: ["notification-history"],
-      });
+      notifyNotificationChange(queryClient, currentUserId);
     };
     socket.on("friendshipChanged", refreshFriends);
     const refreshNotifications = () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["notification-history"],
-      });
+      notifyNotificationChange(queryClient, currentUserId);
     };
     socket.on("notificationsChanged", refreshNotifications);
     return () => {
       socket.off("friendshipChanged", refreshFriends);
       socket.off("notificationsChanged", refreshNotifications);
     };
-  }, [socket, queryClient]);
+  }, [socket, queryClient, currentUserId]);
   const userListQuery = useQuery({
     queryKey: hasValidUserId
       ? queryKeys.chatUsers(currentUserId)

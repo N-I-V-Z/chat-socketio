@@ -5,6 +5,7 @@ import {
   searchConversationMessages,
   getUnreadSummary,
   getNotificationPage,
+  getUnreadFriendCount,
   listFriendInvitations,
 } from "./api";
 
@@ -99,6 +100,16 @@ test("notifications accept nullable readAt and require cursor, count, IDs", asyn
   await expect(getNotificationPage()).rejects.toThrow();
   reply({ items: [item], nextCursor: null, hasMore: false });
   await expect(getNotificationPage()).rejects.toThrow();
+});
+
+test("friend badge count uses the lightweight endpoint and rejects malformed values", async () => {
+  reply({ unreadFriendCount: 3 });
+  await expect(getUnreadFriendCount()).resolves.toBe(3);
+  expect(api.get).toHaveBeenCalledWith("/api/v1/notifications/unread-count");
+  reply({ unreadFriendCount: -1 });
+  await expect(getUnreadFriendCount()).rejects.toThrow();
+  reply({});
+  await expect(getUnreadFriendCount()).rejects.toThrow();
 });
 
 test("invitations require IDs and allow nullable createdAt", async () => {

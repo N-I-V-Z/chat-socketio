@@ -8,6 +8,9 @@ export const queryKeys = {
     return ["direct-conversation", lowerId, higherId];
   },
   unreadSummary: (userId) => ["conversation-unread", Number(userId)],
+  notificationHistory: (userId) => ["notification-history", Number(userId)],
+  unreadFriendCount: (userId) => ["notification-unread-count", Number(userId)],
+  notificationRefresh: (userId) => ["notification-refresh", Number(userId)],
   conversation: (conversationId) => ["conversation", Number(conversationId)],
   adminUsers: ["admin", "users"],
   adminStats: ["admin", "stats"],

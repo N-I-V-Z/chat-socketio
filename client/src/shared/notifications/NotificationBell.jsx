@@ -10,10 +10,15 @@ import { Bell, X } from "lucide-react";
 import {
   getUnreadSummary,
   getNotificationPage,
+  getUnreadFriendCount,
   markFriendNotificationsRead,
 } from "../../features/chat/api";
 import { queryKeys } from "../api/queryKeys";
 import { relativeTime } from "./relativeTime";
+import {
+  notifyNotificationChange,
+  refreshNotificationFirstPage,
+} from "./notificationHistoryCache";
 
 function NotificationBell({ userId }) {
   const navigate = useNavigate();
@@ -27,7 +32,7 @@ function NotificationBell({ userId }) {
   const [now, setNow] = useState(Date.now());
   const enabled = Number.isSafeInteger(Number(userId)) && Number(userId) > 0;
   const historyKey = useMemo(
-    () => ["notification-history", Number(userId)],
+    () => queryKeys.notificationHistory(userId),
     [userId],
   );
   const unreadQuery = useQuery({
@@ -36,17 +41,31 @@ function NotificationBell({ userId }) {
     enabled,
     refetchInterval: 30_000,
   });
+  const friendCountQuery = useQuery({
+    queryKey: queryKeys.unreadFriendCount(userId),
+    queryFn: getUnreadFriendCount,
+    enabled,
+    refetchInterval: 30_000,
+  });
+  const refreshQuery = useQuery({
+    queryKey: queryKeys.notificationRefresh(userId),
+    queryFn: () => 0,
+    enabled: false,
+    initialData: 0,
+  });
   const historyQuery = useInfiniteQuery({
     queryKey: historyKey,
     queryFn: getNotificationPage,
     initialPageParam: null,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    enabled,
-    refetchInterval: 30_000,
+    enabled: enabled && open,
+    staleTime: Infinity,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
   });
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = historyQuery;
   const history = historyQuery.data?.pages.flatMap((page) => page.items) || [];
-  const unseenFriends = historyQuery.data?.pages[0]?.unreadFriendCount || 0;
+  const unseenFriends = friendCountQuery.data || 0;
   const unread = [...(unreadQuery.data || [])].sort(
     (a, b) =>
       new Date(b.latestMessageAt || 0).getTime() -
@@ -59,15 +78,20 @@ function NotificationBell({ userId }) {
   const total = unreadMessages + unseenFriends;
 
   useEffect(() => {
+    if (!open || !enabled || !queryClient.getQueryData(historyKey)) return;
+    void refreshNotificationFirstPage(queryClient, userId, getNotificationPage);
+  }, [open, enabled, historyKey, queryClient, refreshQuery.data, userId]);
+
+  useEffect(() => {
     if (!open || !unseenFriends || markingReadRef.current) return;
     markingReadRef.current = true;
     void markFriendNotificationsRead()
-      .then(() => queryClient.invalidateQueries({ queryKey: historyKey }))
+      .then(() => notifyNotificationChange(queryClient, userId))
       .catch(() => {})
       .finally(() => {
         markingReadRef.current = false;
       });
-  }, [open, unseenFriends, queryClient, historyKey]);
+  }, [open, unseenFriends, queryClient, userId]);
 
   useEffect(() => {
     if (
@@ -172,12 +196,15 @@ function NotificationBell({ userId }) {
                 <X aria-hidden="true" className="size-4" />
               </button>
             </div>
-            {unreadQuery.isError && (
+            {(unreadQuery.isError || friendCountQuery.isError) && (
               <p role="alert" className="mt-3 text-sm text-danger">
                 Không thể tải thông báo.{" "}
                 <button
                   type="button"
-                  onClick={() => unreadQuery.refetch()}
+                  onClick={() => {
+                    void unreadQuery.refetch();
+                    void friendCountQuery.refetch();
+                  }}
                   className="underline"
                 >
                   Thử lại

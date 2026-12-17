@@ -49,6 +49,14 @@ export async function getNotificationPage({ pageParam = null } = {}) {
   return normalizeNotificationPage(response.data.data);
 }
 
+export async function getUnreadFriendCount() {
+  const response = await api.get("/api/v1/notifications/unread-count");
+  const count = response.data?.data?.unreadFriendCount;
+  if (!Number.isSafeInteger(count) || count < 0)
+    throw new Error("Invalid notification count");
+  return count;
+}
+
 export async function markFriendNotificationsRead() {
   const response = await api.post("/api/v1/notifications/read");
   return response.data.data;
