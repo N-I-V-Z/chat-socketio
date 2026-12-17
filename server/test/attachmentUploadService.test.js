@@ -5,6 +5,26 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 
+test("staging and worker preserve facade entry points", () => {
+  const facade = require("../services/attachmentUploadService");
+  const staging = require("../services/attachmentStagingService");
+  const worker = require("../services/attachmentWorker");
+  for (const name of [
+    "create",
+    "writeChunk",
+    "complete",
+    "get",
+    "list",
+    "cancel",
+    "reservedBytesFor",
+    "parseRange",
+    "CHUNK_SIZE",
+  ])
+    assert.equal(facade[name], staging[name]);
+  for (const name of ["startWorker", "processJob", "tick"])
+    assert.equal(facade[name], worker[name]);
+});
+
 test("storage session persistence adds nullable recovery fields", async () => {
   const db = require("../models");
   const fields = db.AttachmentUpload.rawAttributes;
@@ -87,18 +107,25 @@ test("chunk write, identical retry, conflict and completion keep one offset", as
   process.env.CHAT_UPLOAD_TMP_DIR = folder;
   db.AttachmentUpload.findByPk = async () => row;
   attachments.requireParticipant = async () => {};
-  const chunk = (bytes) => {
+  const chunk = (bytes, range = "bytes 0-3/4") => {
     const req = Readable.from([Buffer.from(bytes)]);
     req.get = (name) =>
       ({
         "content-type": "application/octet-stream",
-        "content-length": "4",
-        "content-range": "bytes 0-3/4",
+        "content-length": String(Buffer.byteLength(bytes)),
+        "content-range": range,
       })[name];
     return req;
   };
   try {
     await fs.writeFile(path.join(folder, `chat-session-${uploadId}`), "");
+    await assert.rejects(
+      service.writeChunk(uploadId, 1, chunk("bcd", "bytes 1-3/4")),
+      {
+        code: "UPLOAD_OFFSET_MISMATCH",
+      },
+    );
+    assert.equal(row.nextOffset, 0);
     assert.deepEqual(await service.writeChunk(uploadId, 1, chunk("abcd")), {
       nextOffset: 4,
     });
@@ -322,6 +349,9 @@ test("upstream session worker defers a temporary storage outage without discardi
 });
 
 test("cancel after storage READY stays uncertain when cleanup credentials are missing", async () => {
+  const metrics = require("../services/metrics");
+  const before = await metrics.uploadJobFailures.get();
+  const previous = before.values[0]?.value || 0;
   const service = require("../services/attachmentUploadService");
   const attachments = require("../services/messageAttachmentService");
   const sessions = require("../services/fileStorageUploadSession");
@@ -360,6 +390,8 @@ test("cancel after storage READY stays uncertain when cleanup credentials are mi
     await service.processJob(row);
     assert.equal(row.status, "uncertain");
     assert.equal(row.errorCode, "UPLOAD_CANCELED");
+    const after = await metrics.uploadJobFailures.get();
+    assert.equal(after.values[0].value, previous + 1);
   } finally {
     sessions.uploadSession = originalUpload;
     attachments.storageConfig = originalConfig;
@@ -396,5 +428,132 @@ test("cancel while storage is active records a cancellation request", async () =
     db.AttachmentUpload.findByPk = originalFind;
     db.AttachmentUpload.update = originalUpdate;
     attachments.requireParticipant = originalParticipant;
+  }
+});
+
+test("duplicate worker ticks process a queued job only once", async () => {
+  const worker = require("../services/attachmentWorker");
+  const attachments = require("../services/messageAttachmentService");
+  const db = require("../models");
+  const row = {
+    uploadId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    conversationId: 2,
+    uploaderId: 1,
+    originalName: "a.pdf",
+    contentType: "application/pdf",
+    sizeBytes: 4,
+    status: "queued",
+    async save() {
+      return this;
+    },
+    async reload() {
+      return this;
+    },
+  };
+  const originalFindAll = db.AttachmentUpload.findAll;
+  const originalUpload = attachments.uploadToStorage;
+  const originalConfig = attachments.storageConfig;
+  const originalTransaction = db.sequelize.transaction;
+  const originalCreate = db.MessageAttachment.create;
+  let calls = 0;
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  db.AttachmentUpload.findAll = async ({ where }) =>
+    where.status === "receiving" ? [] : where.status ? [] : [row];
+  attachments.uploadToStorage = async () => {
+    calls += 1;
+    await pending;
+    return { id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" };
+  };
+  attachments.storageConfig = () => ({});
+  db.sequelize.transaction = async (callback) => callback({});
+  db.MessageAttachment.create = async (data) => data;
+  try {
+    await Promise.all([worker.tick(), worker.tick()]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, 1);
+  } finally {
+    release();
+    for (let attempt = 0; attempt < 50 && row.status !== "ready"; attempt += 1)
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    db.AttachmentUpload.findAll = originalFindAll;
+    attachments.uploadToStorage = originalUpload;
+    attachments.storageConfig = originalConfig;
+    db.sequelize.transaction = originalTransaction;
+    db.MessageAttachment.create = originalCreate;
+  }
+});
+
+test("cancel during upstream processing prevents attachment insertion", async () => {
+  const service = require("../services/attachmentUploadService");
+  const attachments = require("../services/messageAttachmentService");
+  const sessions = require("../services/fileStorageUploadSession");
+  const db = require("../models");
+  const row = {
+    uploadId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    conversationId: 2,
+    uploaderId: 1,
+    originalName: "a.pdf",
+    contentType: "application/pdf",
+    sizeBytes: 31 * 1024 * 1024,
+    storageSizeBytes: 31 * 1024 * 1024,
+    storageSource: "original",
+    storageSessionId: "abababab-abab-4aba-8aba-abababababab",
+    status: "uploading",
+    async save() {
+      return this;
+    },
+    async reload() {
+      return this;
+    },
+  };
+  const originals = {
+    upload: sessions.uploadSession,
+    config: attachments.storageConfig,
+    participant: attachments.requireParticipant,
+    find: db.AttachmentUpload.findByPk,
+    update: db.AttachmentUpload.update,
+    transaction: db.sequelize.transaction,
+    create: db.MessageAttachment.create,
+  };
+  const originalCleanupKey = process.env.FILE_STORAGE_CLEANUP_API_KEY;
+  delete process.env.FILE_STORAGE_CLEANUP_API_KEY;
+  let created = 0;
+  attachments.storageConfig = () => ({});
+  attachments.requireParticipant = async () => {};
+  db.AttachmentUpload.findByPk = async () => row;
+  db.AttachmentUpload.update = async (fields) => {
+    row.cancelRequested = fields.cancelRequested;
+    return [1];
+  };
+  db.sequelize.transaction = async (callback) => callback({});
+  db.MessageAttachment.create = async () => {
+    created += 1;
+  };
+  sessions.uploadSession = async () => {
+    await service.cancel(row.uploadId, row.uploaderId);
+    return {
+      state: "ready",
+      file: { id: "cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd" },
+    };
+  };
+  try {
+    await service.processJob(row);
+    assert.equal(row.cancelRequested, true);
+    assert.equal(created, 0);
+    assert.equal(row.status, "uncertain");
+  } finally {
+    sessions.uploadSession = originals.upload;
+    attachments.storageConfig = originals.config;
+    attachments.requireParticipant = originals.participant;
+    db.AttachmentUpload.findByPk = originals.find;
+    db.AttachmentUpload.update = originals.update;
+    db.sequelize.transaction = originals.transaction;
+    db.MessageAttachment.create = originals.create;
+    if (originalCleanupKey === undefined)
+      delete process.env.FILE_STORAGE_CLEANUP_API_KEY;
+    else process.env.FILE_STORAGE_CLEANUP_API_KEY = originalCleanupKey;
   }
 });

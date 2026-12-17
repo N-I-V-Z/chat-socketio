@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const createApp = require("../app");
+const metrics = require("../services/metrics");
 
 test("liveness stays available while readiness reports dependency state", async () => {
   let ready = false;
@@ -32,5 +33,24 @@ test("metrics require a bearer token when enabled", async () => {
     await new Promise((resolve) => server.close(resolve));
     if (previous === undefined) delete process.env.METRICS_TOKEN;
     else process.env.METRICS_TOKEN = previous;
+  }
+});
+
+test("HTTP 5xx counter records failures without URL labels", async () => {
+  const before = await metrics.http5xx.get();
+  const previous =
+    before.values.find((value) => value.labels.method === "GET")?.value || 0;
+  const server = createApp({ readiness: async () => false }).listen(0);
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${server.address().port}/readyz`,
+    );
+    assert.equal(response.status, 503);
+    const after = await metrics.http5xx.get();
+    const current = after.values.find((value) => value.labels.method === "GET");
+    assert.equal(current.value, previous + 1);
+    assert.deepEqual(Object.keys(current.labels), ["method"]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
   }
 });

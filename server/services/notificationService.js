@@ -81,9 +81,7 @@ async function list(userId, beforeId) {
   const names = new Map(
     actors.map((actor) => [Number(actor.userId), actor.userName]),
   );
-  const unreadFriendCount = await db.Notification.count({
-    where: { userId, type: { [Op.in]: FRIEND_TYPES }, readAt: null },
-  });
+  const unreadFriendCount = await unreadFriendCountForUser(userId);
   return {
     items: page.map((row) => ({
       notificationId: Number(row.notificationId),
@@ -99,6 +97,14 @@ async function list(userId, beforeId) {
     hasMore,
     unreadFriendCount: Number(unreadFriendCount),
   };
+}
+
+async function unreadFriendCountForUser(userId) {
+  return Number(
+    await db.Notification.count({
+      where: { userId, type: { [Op.in]: FRIEND_TYPES }, readAt: null },
+    }),
+  );
 }
 
 async function markFriendRead(userId) {
@@ -140,6 +146,7 @@ module.exports = {
   recordFriend,
   recordMessage,
   list,
+  unreadFriendCount: unreadFriendCountForUser,
   markFriendRead,
   markMessagesRead,
 };

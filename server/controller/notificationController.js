@@ -4,7 +4,16 @@ const { success } = require("../utils/apiResponse");
 const { userRoom } = require("../utils/chatUtils");
 
 const list = asyncHandler(async (req, res) => {
-  success(res, await notifications.list(req.auth.userId, req.query.beforeId));
+  success(
+    res,
+    await notifications.list(req.auth.userId, req.validated.query.beforeId),
+  );
+});
+
+const unreadCount = asyncHandler(async (req, res) => {
+  success(res, {
+    unreadFriendCount: await notifications.unreadFriendCount(req.auth.userId),
+  });
 });
 
 const markFriendRead = asyncHandler(async (req, res) => {
@@ -17,4 +26,4 @@ const markFriendRead = asyncHandler(async (req, res) => {
   success(res, result);
 });
 
-module.exports = { list, markFriendRead };
+module.exports = { list, unreadCount, markFriendRead };

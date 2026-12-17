@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const redisConnection = require("../services/redisConnection");
+const metrics = require("../services/metrics");
 const {
   CHAT_EVENTS_TOPIC,
   createChatEventPipeline,
@@ -222,6 +223,8 @@ test("changed events emit the current revision and tombstone", async () => {
 });
 
 test("outbox failures release the claim and schedule bounded retries", async () => {
+  const before = await metrics.outboxPublishFailures.get();
+  const previous = before.values[0]?.value || 0;
   const { calls, pipeline } = createPipelineFakes({
     send: async () => {
       throw Object.assign(new Error("broker unavailable"), { code: "E_KAFKA" });
@@ -238,6 +241,8 @@ test("outbox failures release the claim and schedule bounded retries", async () 
   assert.equal(retry.options.replacements.delaySeconds, 1);
   assert.equal(retry.options.replacements.lastErrorCode, "E_KAFKA");
   assert.equal(calls.marks.length, 0);
+  const after = await metrics.outboxPublishFailures.get();
+  assert.equal(after.values[0].value, previous + 1);
 });
 
 test("consumer skips an event already delivered by this group", async () => {

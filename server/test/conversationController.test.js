@@ -48,6 +48,10 @@ test("updating read receipt emits conversation state to other participants only"
         auth: { userId: 7 },
         params: { conversationId: "55" },
         body: { upToMessageId: 18 },
+        validated: {
+          params: { conversationId: 55 },
+          body: { upToMessageId: 18 },
+        },
         app: {
           get(name) {
             assert.equal(name, "io");

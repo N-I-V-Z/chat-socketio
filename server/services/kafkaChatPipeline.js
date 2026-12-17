@@ -50,6 +50,21 @@ function createChatEventPipeline({
   let timer = null;
   let tickInProgress = false;
   let unavailableWarningLogged = false;
+  let lastOutboxAgeSample = 0;
+
+  async function sampleOutboxAge() {
+    const rows = await db.sequelize.query(
+      `SELECT TOP (1) [createdAt] FROM [dbo].[OutboxEvents]
+      WHERE [publishedAt] IS NULL ORDER BY [createdAt], [eventId];`,
+      { type: QueryTypes.SELECT },
+    );
+    const oldest = rows[0]?.createdAt;
+    metrics.outboxOldestPendingAge.set(
+      oldest
+        ? Math.max(0, (Date.now() - new Date(oldest).getTime()) / 1000)
+        : 0,
+    );
+  }
 
   async function claimPendingEvents() {
     return db.sequelize.query(
@@ -130,6 +145,7 @@ function createChatEventPipeline({
         });
         await markPublished(event.eventId);
       } catch (error) {
+        metrics.outboxPublishFailures.inc();
         try {
           await scheduleRetry(event, error);
         } catch (retryError) {
@@ -338,6 +354,12 @@ function createChatEventPipeline({
       await ensureKafkaConnected();
       unavailableWarningLogged = false;
       await relayPendingEvents();
+      if (Date.now() - lastOutboxAgeSample >= 30000) {
+        lastOutboxAgeSample = Date.now();
+        await sampleOutboxAge().catch((error) =>
+          logger.warn(`Outbox age sample unavailable (${errorCode(error)}).`),
+        );
+      }
     } catch (error) {
       if (!unavailableWarningLogged) {
         logger.warn(`Kafka pipeline unavailable (${errorCode(error)}).`);

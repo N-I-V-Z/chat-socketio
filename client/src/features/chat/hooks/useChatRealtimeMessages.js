@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { queryKeys } from "../../../shared/api/queryKeys";
+import { notifyNotificationChange } from "../../../shared/notifications/notificationHistoryCache";
 import {
   appendSocketMessage,
   applyConversationRead,
@@ -14,9 +15,7 @@ function useChatRealtimeMessages({ socket, queryClient, currentUserIdRef }) {
         queryClient.invalidateQueries({
           queryKey: queryKeys.unreadSummary(currentUserIdRef.current),
         });
-        queryClient.invalidateQueries({
-          queryKey: ["notification-history", currentUserIdRef.current],
-        });
+        notifyNotificationChange(queryClient, currentUserIdRef.current);
       }
     };
     const handleConversationRead = (event) => {
@@ -28,9 +27,7 @@ function useChatRealtimeMessages({ socket, queryClient, currentUserIdRef }) {
         event.readAt,
       );
       if (Number(event.readerId) === currentUserIdRef.current) {
-        queryClient.invalidateQueries({
-          queryKey: ["notification-history", currentUserIdRef.current],
-        });
+        notifyNotificationChange(queryClient, currentUserIdRef.current);
       }
     };
     const handleMessageChanged = (event) => {

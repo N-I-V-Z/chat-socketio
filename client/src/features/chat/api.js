@@ -1,4 +1,10 @@
 import api from "../../shared/api/client";
+import {
+  normalizeFriendInvitations,
+  normalizeMessagePage,
+  normalizeNotificationPage,
+  normalizeUnreadSummary,
+} from "./normalizers";
 
 export function attachmentContentType(file) {
   if (
@@ -33,14 +39,22 @@ export async function lookupFriend(code) {
 
 export async function listFriendInvitations() {
   const response = await api.get("/api/v1/friends/invitations");
-  return response.data.data;
+  return normalizeFriendInvitations(response.data.data);
 }
 
 export async function getNotificationPage({ pageParam = null } = {}) {
   const response = await api.get("/api/v1/notifications", {
     params: pageParam ? { beforeId: pageParam } : {},
   });
-  return response.data.data;
+  return normalizeNotificationPage(response.data.data);
+}
+
+export async function getUnreadFriendCount() {
+  const response = await api.get("/api/v1/notifications/unread-count");
+  const count = response.data?.data?.unreadFriendCount;
+  if (!Number.isSafeInteger(count) || count < 0)
+    throw new Error("Invalid notification count");
+  return count;
 }
 
 export async function markFriendNotificationsRead() {
@@ -78,7 +92,7 @@ export async function uploadAvatar(file) {
 
 export async function getUnreadSummary() {
   const response = await api.get("/api/v1/conversations/unread-summary");
-  return response.data.data;
+  return normalizeUnreadSummary(response.data.data);
 }
 
 export async function getDirectConversation(otherUserId) {
@@ -102,7 +116,7 @@ export async function getConversationMessages(
       signal,
     },
   );
-  return response.data.data;
+  return normalizeMessagePage(response.data.data);
 }
 
 export async function getConversationMessagesAfter(
@@ -117,7 +131,7 @@ export async function getConversationMessagesAfter(
       signal,
     },
   );
-  return response.data.data;
+  return normalizeMessagePage(response.data.data);
 }
 
 export async function searchConversationMessages(
@@ -134,7 +148,7 @@ export async function searchConversationMessages(
       },
     },
   );
-  return response.data.data;
+  return normalizeMessagePage(response.data.data);
 }
 
 export async function uploadConversationAttachment(
@@ -222,6 +236,7 @@ export async function uploadConversationAttachment(
     const status = (await api.get(base)).data.data;
     if (status.status === "ready") return { attachmentId: status.attachmentId };
     if (["failed", "uncertain", "canceled"].includes(status.status)) {
+      /** @type {Error & { code?: string }} */
       const error = new Error(status.errorCode || "UPLOAD_PROCESSING_FAILED");
       error.code =
         status.status === "uncertain"

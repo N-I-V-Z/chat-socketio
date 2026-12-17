@@ -4,6 +4,20 @@ const messageService = require("../services/messageService");
 const readReceiptService = require("../services/readReceiptService");
 const { success } = require("../utils/apiResponse");
 const httpError = require("../utils/httpError");
+const { parseRequest } = require("../middleware/validateRequest");
+const schema = require("../validation/chat");
+const validated = (req, schemas, codes) =>
+  req.validated || parseRequest(req, schemas, codes);
+const idCodes = {
+  conversationId: "INVALID_CONVERSATION_ID",
+  messageId: "INVALID_MESSAGE_ID",
+  beforeMessageId: "INVALID_MESSAGE_CURSOR",
+  afterMessageId: "INVALID_MESSAGE_CURSOR",
+  query: "INVALID_MESSAGE_CURSOR",
+  q: "INVALID_SEARCH_QUERY",
+  replyToMessageId: "INVALID_REPLY_TARGET",
+  body: "INVALID_MESSAGE",
+};
 
 function parsePositiveId(value, code, message) {
   if (typeof value !== "string" && typeof value !== "number") {
@@ -29,7 +43,11 @@ function parseOtherUserId(value) {
 }
 
 const putDirectConversation = asyncHandler(async (req, res) => {
-  const otherUserId = parseOtherUserId(req.params.otherUserId);
+  const otherUserId = validated(
+    req,
+    { params: schema.otherUser },
+    { otherUserId: "INVALID_USER_ID" },
+  ).params.otherUserId;
   const conversation = await conversationService.getOrCreateDirectConversation(
     req.auth.userId,
     otherUserId,
@@ -39,37 +57,14 @@ const putDirectConversation = asyncHandler(async (req, res) => {
 });
 
 const getMessages = asyncHandler(async (req, res) => {
-  if (
-    req.query.beforeMessageId !== undefined &&
-    req.query.afterMessageId !== undefined
-  ) {
-    throw httpError(
-      400,
-      "INVALID_MESSAGE_CURSOR",
-      "Use one message cursor at a time",
-    );
-  }
-  const conversationId = parsePositiveId(
-    req.params.conversationId,
-    "INVALID_CONVERSATION_ID",
-    "A valid conversation is required",
+  req.validated = validated(
+    req,
+    { params: schema.conversation, query: schema.cursor },
+    idCodes,
   );
-  const beforeMessageId =
-    req.query.beforeMessageId === undefined
-      ? null
-      : parsePositiveId(
-          req.query.beforeMessageId,
-          "INVALID_MESSAGE_CURSOR",
-          "A valid message cursor is required",
-        );
-  const afterMessageId =
-    req.query.afterMessageId === undefined
-      ? null
-      : parsePositiveId(
-          req.query.afterMessageId,
-          "INVALID_MESSAGE_CURSOR",
-          "A valid message cursor is required",
-        );
+  const conversationId = req.validated.params.conversationId;
+  const beforeMessageId = req.validated.query.beforeMessageId ?? null;
+  const afterMessageId = req.validated.query.afterMessageId ?? null;
   const page =
     afterMessageId === null
       ? await messageService.getMessagePage(
@@ -87,12 +82,13 @@ const getMessages = asyncHandler(async (req, res) => {
 });
 
 const searchMessages = asyncHandler(async (req, res) => {
-  const conversationId = parsePositiveId(
-    req.params.conversationId,
-    "INVALID_CONVERSATION_ID",
-    "A valid conversation is required",
+  req.validated = validated(
+    req,
+    { params: schema.conversation, query: schema.search },
+    idCodes,
   );
-  const query = req.query.q;
+  const conversationId = req.validated.params.conversationId;
+  const query = req.validated.query.q;
   if (
     typeof query !== "string" ||
     query.trim().length < 2 ||
@@ -104,14 +100,7 @@ const searchMessages = asyncHandler(async (req, res) => {
       "Search must contain 2 to 100 characters",
     );
   }
-  const beforeMessageId =
-    req.query.beforeMessageId === undefined
-      ? null
-      : parsePositiveId(
-          req.query.beforeMessageId,
-          "INVALID_MESSAGE_CURSOR",
-          "A valid message cursor is required",
-        );
+  const beforeMessageId = req.validated.query.beforeMessageId ?? null;
   const page = await messageService.searchMessages(
     req.auth.userId,
     conversationId,
@@ -122,22 +111,16 @@ const searchMessages = asyncHandler(async (req, res) => {
 });
 
 const addMessage = asyncHandler(async (req, res) => {
-  const conversationId = parsePositiveId(
-    req.params.conversationId,
-    "INVALID_CONVERSATION_ID",
-    "A valid conversation is required",
+  req.validated = validated(
+    req,
+    { params: schema.conversation, body: schema.conversationMessage },
+    idCodes,
   );
-  const message = req.body?.message;
-  const attachmentIds = req.body?.attachmentIds ?? [];
-  const clientMessageId = req.body?.clientMessageId ?? null;
-  const replyToMessageId =
-    req.body?.replyToMessageId == null
-      ? null
-      : parsePositiveId(
-          req.body.replyToMessageId,
-          "INVALID_REPLY_TARGET",
-          "A valid reply target is required",
-        );
+  const conversationId = req.validated.params.conversationId;
+  const { message } = req.validated.body;
+  const attachmentIds = req.validated.body.attachmentIds ?? [];
+  const clientMessageId = req.validated.body.clientMessageId ?? null;
+  const replyToMessageId = req.validated.body.replyToMessageId ?? null;
 
   if (
     typeof message !== "string" ||
@@ -176,17 +159,13 @@ const addMessage = asyncHandler(async (req, res) => {
 });
 
 const editMessage = asyncHandler(async (req, res) => {
-  const conversationId = parsePositiveId(
-    req.params.conversationId,
-    "INVALID_CONVERSATION_ID",
-    "A valid conversation is required",
+  req.validated = validated(
+    req,
+    { params: schema.mutation, body: schema.edit },
+    idCodes,
   );
-  const messageId = parsePositiveId(
-    req.params.messageId,
-    "INVALID_MESSAGE_ID",
-    "A valid message is required",
-  );
-  const message = req.body?.message;
+  const { conversationId, messageId } = req.validated.params;
+  const { message } = req.validated.body;
   if (typeof message !== "string" || !message.trim() || message.length > 4000)
     throw httpError(
       400,
@@ -205,16 +184,8 @@ const editMessage = asyncHandler(async (req, res) => {
 });
 
 const unsendMessage = asyncHandler(async (req, res) => {
-  const conversationId = parsePositiveId(
-    req.params.conversationId,
-    "INVALID_CONVERSATION_ID",
-    "A valid conversation is required",
-  );
-  const messageId = parsePositiveId(
-    req.params.messageId,
-    "INVALID_MESSAGE_ID",
-    "A valid message is required",
-  );
+  req.validated = validated(req, { params: schema.mutation }, idCodes);
+  const { conversationId, messageId } = req.validated.params;
   success(
     res,
     await messageService.unsendMessage(
@@ -233,16 +204,13 @@ const getUnreadSummary = asyncHandler(async (req, res) => {
 });
 
 const updateConversationReadReceipt = asyncHandler(async (req, res) => {
-  const conversationId = parsePositiveId(
-    req.params.conversationId,
-    "INVALID_CONVERSATION_ID",
-    "A valid conversation is required",
+  req.validated = validated(
+    req,
+    { params: schema.conversation, body: schema.receipt },
+    idCodes,
   );
-  const upToMessageId = parsePositiveId(
-    req.body?.upToMessageId,
-    "INVALID_MESSAGE_CURSOR",
-    "A valid message cursor is required",
-  );
+  const { conversationId } = req.validated.params;
+  const { upToMessageId } = req.validated.body;
   const readState = await readReceiptService.markConversationRead(
     req.auth.userId,
     conversationId,

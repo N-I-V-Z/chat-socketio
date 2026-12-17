@@ -6,6 +6,7 @@ import {
   refreshAccessToken,
 } from "../../../shared/api/client";
 import { queryKeys } from "../../../shared/api/queryKeys";
+import { notifyNotificationChange } from "../../../shared/notifications/notificationHistoryCache";
 import { logout } from "../../auth/store/actions/authAction";
 import {
   cachedMessageCursors,
@@ -33,9 +34,7 @@ function useChatSocketConnection({
       queryClient.invalidateQueries({
         queryKey: queryKeys.unreadSummary(currentUserId),
       });
-      queryClient.invalidateQueries({
-        queryKey: ["notification-history", currentUserId],
-      });
+      notifyNotificationChange(queryClient, currentUserId);
       queryClient.invalidateQueries({
         queryKey: queryKeys.chatUsers(currentUserId),
       });

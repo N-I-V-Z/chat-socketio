@@ -3,6 +3,7 @@ const db = require("../models");
 const httpError = require("../utils/httpError");
 const friendshipService = require("./friendshipService");
 const notificationService = require("./notificationService");
+const metrics = require("./metrics");
 
 function parseId(value, code, message) {
   const parsed = Number(value);
@@ -12,7 +13,7 @@ function parseId(value, code, message) {
   return parsed;
 }
 
-async function getUnreadSummary(userId) {
+async function getUnreadSummaryInternal(userId) {
   const currentUserId = parseId(
     userId,
     "INVALID_USER_ID",
@@ -68,6 +69,15 @@ async function getUnreadSummary(userId) {
         : null,
     }),
   );
+}
+
+async function getUnreadSummary(userId) {
+  const stop = metrics.chatQueryDuration.startTimer({ query: "unread" });
+  try {
+    return await getUnreadSummaryInternal(userId);
+  } finally {
+    stop();
+  }
 }
 
 async function markConversationRead(userId, conversationId, upToMessageId) {

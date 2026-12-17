@@ -50,6 +50,49 @@ const callConnectionSeconds = new client.Histogram({
   buckets: [1, 2, 5, 10, 20, 30, 60],
   registers: [register],
 });
+const http5xx = new client.Counter({
+  name: "chat_http_5xx_total",
+  help: "HTTP responses with a 5xx status",
+  labelNames: ["method"],
+  registers: [register],
+});
+const outboxPublishFailures = new client.Counter({
+  name: "chat_outbox_publish_failures_total",
+  help: "Failed outbox publish attempts",
+  registers: [register],
+});
+const outboxOldestPendingAge = new client.Gauge({
+  name: "chat_outbox_oldest_pending_age_seconds",
+  help: "Age of the oldest unpublished outbox event",
+  registers: [register],
+});
+const uploadJobFailures = new client.Counter({
+  name: "chat_upload_job_failures_total",
+  help: "Attachment upload jobs ending in a failed or uncertain state",
+  registers: [register],
+});
+const uploadWorkerTickFailures = new client.Counter({
+  name: "chat_upload_worker_tick_failures_total",
+  help: "Attachment worker polling failures",
+  registers: [register],
+});
+const uploadOldestQueuedAge = new client.Gauge({
+  name: "chat_upload_oldest_queued_age_seconds",
+  help: "Age of the oldest queued attachment upload",
+  registers: [register],
+});
+const uploadStagingFreeBytes = new client.Gauge({
+  name: "chat_upload_staging_free_bytes",
+  help: "Free bytes on attachment staging filesystem",
+  registers: [register],
+});
+const chatQueryDuration = new client.Histogram({
+  name: "chat_query_duration_seconds",
+  help: "Duration of chat search and unread summary operations",
+  labelNames: ["query"],
+  buckets: [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5],
+  registers: [register],
+});
 
 module.exports = {
   register,
@@ -61,4 +104,12 @@ module.exports = {
   fileStorageTimeToHeaders,
   callConnectionOutcomes,
   callConnectionSeconds,
+  http5xx,
+  outboxPublishFailures,
+  outboxOldestPendingAge,
+  uploadJobFailures,
+  uploadWorkerTickFailures,
+  uploadOldestQueuedAge,
+  uploadStagingFreeBytes,
+  chatQueryDuration,
 };

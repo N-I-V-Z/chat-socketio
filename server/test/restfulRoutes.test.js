@@ -3,6 +3,8 @@ const test = require("node:test");
 const authRouter = require("../routes/authRouter");
 const conversationRouter = require("../routes/conversationRouter");
 const messageRouter = require("../routes/messageRouter");
+const friendshipRouter = require("../routes/friendshipRouter");
+const notificationRouter = require("../routes/notificationRouter");
 const userRouter = require("../routes/userRouter");
 const attachmentRouter = require("../routes/attachmentRouter");
 const attachmentUploadRouter = require("../routes/attachmentUploadRouter");
@@ -64,6 +66,20 @@ test("API routes use resource paths and HTTP methods for reads and writes", () =
     "DELETE /:conversationId/messages/:messageId",
     "PUT /:conversationId/read-receipt",
   ]);
+});
+
+test("notification routes use the cursor history and lightweight count endpoints", () => {
+  assert.deepEqual(routeSignatures(notificationRouter), [
+    "GET /unread-count",
+    "GET /",
+    "POST /read",
+  ]);
+  assert.equal(
+    routeSignatures(friendshipRouter).some((route) =>
+      route.includes("/notifications"),
+    ),
+    false,
+  );
 });
 
 test("legacy message history returns 410 without loading the entire conversation", async () => {
