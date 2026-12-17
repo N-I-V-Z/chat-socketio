@@ -1,6 +1,8 @@
 import api from "../../shared/api/client";
 import {
   getConversationMessages,
+  getConversationMessagesAfter,
+  searchConversationMessages,
   getUnreadSummary,
   getNotificationPage,
   listFriendInvitations,
@@ -16,7 +18,11 @@ const reply = (data) => api.get.mockResolvedValueOnce({ data: { data } });
 afterEach(() => jest.clearAllMocks());
 
 test("message page requires a cursor and message IDs", async () => {
-  reply({ items: [{ MessageId: 3 }], hasMore: false, nextCursor: null });
+  reply({
+    items: [{ MessageId: 3, SenderId: 2, MessageText: "Hi" }],
+    hasMore: false,
+    nextCursor: null,
+  });
   await expect(getConversationMessages(1)).resolves.toMatchObject({
     nextCursor: null,
   });
@@ -24,6 +30,37 @@ test("message page requires a cursor and message IDs", async () => {
   await expect(getConversationMessages(1)).rejects.toThrow();
   reply({ items: [{}], hasMore: false, nextCursor: null });
   await expect(getConversationMessages(1)).rejects.toThrow();
+});
+
+test("after and search pages validate message fields and preserve nullable timestamps", async () => {
+  const item = {
+    MessageId: 3,
+    SenderId: 2,
+    MessageText: null,
+    Timestamp: null,
+    revision: 0,
+    replyToMessageId: null,
+    editedAt: null,
+    deletedAt: null,
+    attachments: [],
+    readReceipts: [],
+  };
+  const page = { items: [item], hasMore: false, nextCursor: null };
+  reply(page);
+  await expect(getConversationMessagesAfter(1, 2)).resolves.toMatchObject(page);
+  reply({ ...page, items: [{ ...item, SenderId: undefined }] });
+  await expect(getConversationMessagesAfter(1, 2)).rejects.toThrow();
+  reply({ ...page, items: [{ ...item, MessageText: 17 }] });
+  await expect(searchConversationMessages(1, "text")).rejects.toThrow();
+  reply({ ...page, items: [{ ...item, Timestamp: {} }] });
+  await expect(searchConversationMessages(1, "text")).rejects.toThrow();
+  reply({ ...page, items: [{ ...item, revision: -1 }] });
+  await expect(getConversationMessagesAfter(1, 2)).rejects.toThrow();
+  reply({
+    ...page,
+    items: [{ ...item, attachments: [{ originalName: "x" }] }],
+  });
+  await expect(getConversationMessagesAfter(1, 2)).rejects.toThrow();
 });
 
 test("unread summary requires count and IDs", async () => {
