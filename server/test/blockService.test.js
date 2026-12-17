@@ -24,7 +24,8 @@ test("blocking removes any friendship in the same transaction and does not notif
   const transaction = { id: "block-transaction" };
   const calls = [];
   try {
-    db.sequelize.transaction = async (callback) => callback(transaction);
+    db.sequelize.transaction = async (_options, callback) =>
+      callback(transaction);
     db.Users.findByPk = async () => ({ userId: 9 });
     db.UserBlock.findOrCreate = async (options) => {
       calls.push(["block", options]);
@@ -70,7 +71,7 @@ test("concurrent duplicate block requests keep one directional row", async () =>
   };
   const rows = new Set();
   try {
-    db.sequelize.transaction = async (callback) => callback({});
+    db.sequelize.transaction = async (_options, callback) => callback({});
     db.Users.findByPk = async () => ({ userId: 9 });
     db.UserBlock.findOrCreate = async ({ where }) => {
       const key = `${where.blockerId}:${where.blockedId}`;

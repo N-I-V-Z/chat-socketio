@@ -3,6 +3,7 @@ const db = require("../models");
 const redisConnection = require("./redisConnection");
 const { getDirectPairKey } = require("./conversationService");
 const friendshipService = require("./friendshipService");
+const blocks = require("./blockService");
 
 const RING_SECONDS = 60;
 const ACTIVE_SECONDS = 7200;
@@ -72,6 +73,11 @@ async function transition(id, userId, socketId, action) {
   if (![current.from, current.to].includes(userId))
     throw callError("CALL_FORBIDDEN");
   if (
+    action !== "end" &&
+    (await blocks.isBlockedEitherWay(current.from, current.to))
+  )
+    throw callError("CALL_FORBIDDEN");
+  if (
     action === "accept" &&
     (current.to !== userId || current.state !== "ringing")
   )
@@ -127,6 +133,8 @@ async function authorizeSignal(id, userId, socketId, to, kind = null) {
   )
     throw callError("CALL_FORBIDDEN");
   if (to !== (userId === session.from ? session.to : session.from))
+    throw callError("CALL_FORBIDDEN");
+  if (await blocks.isBlockedEitherWay(session.from, session.to))
     throw callError("CALL_FORBIDDEN");
   if (
     (kind === "offer" && userId !== session.from) ||

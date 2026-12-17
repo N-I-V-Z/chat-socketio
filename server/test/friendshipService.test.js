@@ -3,6 +3,7 @@ const test = require("node:test");
 const db = require("../models");
 const friendships = require("../services/friendshipService");
 const notifications = require("../services/notificationService");
+const blocks = require("../services/blockService");
 
 test("friend codes normalize consistently and reject invalid input", () => {
   assert.equal(friendships.normalizeCode("  a1b2-c3d4  "), "A1B2-C3D4");
@@ -16,8 +17,10 @@ test("friend codes normalize consistently and reject invalid input", () => {
 
 test("conversation access requires an accepted friendship, including old conversations", async () => {
   const original = db.Friendship?.findOne;
+  const originalBlock = blocks.isBlockedEitherWay;
   const participants = db.ConversationParticipant.findAll;
   try {
+    blocks.isBlockedEitherWay = async () => false;
     db.ConversationParticipant.findAll = async () => [
       { userId: 7 },
       { userId: 9 },
@@ -29,18 +32,21 @@ test("conversation access requires an accepted friendship, including old convers
     db.Friendship.findOne = async () => ({ status: "accepted" });
     await friendships.requireConversationFriendship(44, 7);
   } finally {
+    blocks.isBlockedEitherWay = originalBlock;
     db.ConversationParticipant.findAll = participants;
     if (db.Friendship) db.Friendship.findOne = original;
   }
 });
 
 test("a pending invitation can only be accepted by its recipient", async () => {
+  const originalBlock = blocks.isBlockedEitherWay;
   const update = db.Friendship.update;
   const findOne = db.Friendship.findOne;
   const transaction = db.sequelize.transaction;
   const recordFriend = notifications.recordFriend;
   try {
-    db.sequelize.transaction = async (callback) =>
+    blocks.isBlockedEitherWay = async () => false;
+    db.sequelize.transaction = async (_options, callback) =>
       callback({ id: "test-transaction" });
     notifications.recordFriend = async (type, userId, actorId, subjectId) => {
       assert.deepEqual(
@@ -62,6 +68,7 @@ test("a pending invitation can only be accepted by its recipient", async () => {
       otherUserId: 7,
     });
   } finally {
+    blocks.isBlockedEitherWay = originalBlock;
     db.Friendship.update = update;
     db.Friendship.findOne = findOne;
     db.sequelize.transaction = transaction;
@@ -70,10 +77,12 @@ test("a pending invitation can only be accepted by its recipient", async () => {
 });
 
 test("sending an invitation is blocked when the pair already exists", async () => {
+  const originalBlock = blocks.isBlockedEitherWay;
   const findUser = db.Users.findOne;
   const findFriendship = db.Friendship.findOne;
   const createFriendship = db.Friendship.create;
   try {
+    blocks.isBlockedEitherWay = async () => false;
     db.Users.findOne = async () => ({ userId: 9 });
     db.Friendship.findOne = async () => ({ status: "pending", recipientId: 7 });
     db.Friendship.create = async () =>
@@ -82,6 +91,7 @@ test("sending an invitation is blocked when the pair already exists", async () =
       code: "INVITATION_RECEIVED",
     });
   } finally {
+    blocks.isBlockedEitherWay = originalBlock;
     db.Users.findOne = findUser;
     db.Friendship.findOne = findFriendship;
     db.Friendship.create = createFriendship;

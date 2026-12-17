@@ -22,20 +22,25 @@ async function block(blockerId, blockedId) {
     attributes: ["userId"],
   });
   if (!target) throw httpError(404, "USER_NOT_FOUND", "User not found");
-  await db.sequelize.transaction(async (transaction) => {
-    await db.UserBlock.findOrCreate({
-      where: pair,
-      defaults: pair,
-      transaction,
-    });
-    await db.Friendship.destroy({
-      where: {
-        lowerUserId: Math.min(pair.blockerId, pair.blockedId),
-        higherUserId: Math.max(pair.blockerId, pair.blockedId),
-      },
-      transaction,
-    });
-  });
+  await db.sequelize.transaction(
+    {
+      isolationLevel: db.Sequelize.Transaction.ISOLATION_LEVELS.SERIALIZABLE,
+    },
+    async (transaction) => {
+      await db.UserBlock.findOrCreate({
+        where: pair,
+        defaults: pair,
+        transaction,
+      });
+      await db.Friendship.destroy({
+        where: {
+          lowerUserId: Math.min(pair.blockerId, pair.blockedId),
+          higherUserId: Math.max(pair.blockerId, pair.blockedId),
+        },
+        transaction,
+      });
+    },
+  );
   return { blockedUserId: pair.blockedId };
 }
 
