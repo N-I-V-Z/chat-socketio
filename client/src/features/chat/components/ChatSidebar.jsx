@@ -128,7 +128,7 @@ function ChatSidebar({
     if (!listedUser.conversationId) return null;
     const peerId = Number(listedUser.userId);
     return (
-      <div className="relative shrink-0">
+      <div className="absolute right-2 top-1/2 z-10 -translate-y-1/2">
         <button
           type="button"
           aria-label={`Tùy chọn cho ${listedUser.userName}`}
@@ -153,7 +153,10 @@ function ChatSidebar({
             });
             setOpenPreferenceMenu(peerId);
           }}
-          className="grid size-9 place-items-center rounded-lg text-muted hover:bg-white/[0.06] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50"
+          className={cn(
+            "grid size-9 place-items-center rounded-lg bg-surface text-muted transition-opacity hover:bg-white/[0.06] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+            openPreferenceMenu === peerId ? "opacity-100" : "opacity-0",
+          )}
         >
           <MoreVertical aria-hidden="true" className="size-4" />
         </button>
@@ -389,7 +392,7 @@ function ChatSidebar({
               const unreadCount =
                 unreadCountByPeer.get(Number(listedUser.userId)) || 0;
               return (
-                <li key={listedUser.userId} className="flex items-center gap-1">
+                <li key={listedUser.userId} className="group relative">
                   <motion.button
                     type="button"
                     aria-current={isSelected ? "true" : undefined}
@@ -401,7 +404,7 @@ function ChatSidebar({
                     whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
                     transition={{ type: "spring", stiffness: 440, damping: 28 }}
                     className={cn(
-                      "flex min-h-16 min-w-0 flex-1 items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
+                      "flex min-h-16 min-w-0 w-full items-center gap-3 rounded-xl border py-2 pl-3 pr-12 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
                       isSelected
                         ? "border-cyan-300/15 bg-cyan-300/[0.08] text-cyan-100"
                         : "border-transparent text-ink hover:border-white/[0.06] hover:bg-white/[0.04]",
@@ -496,14 +499,11 @@ function ChatSidebar({
                       const unreadCount =
                         unreadCountByPeer.get(Number(listedUser.userId)) || 0;
                       return (
-                        <li
-                          key={listedUser.userId}
-                          className="flex items-center gap-1"
-                        >
+                        <li key={listedUser.userId} className="group relative">
                           <button
                             type="button"
                             onClick={() => onSelectUser(listedUser.userId)}
-                            className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-xl px-3 text-left text-sm text-ink hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                            className="flex min-h-12 min-w-0 w-full items-center gap-2 rounded-xl py-2 pl-3 pr-12 text-left text-sm text-ink hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
                           >
                             <Archive
                               aria-hidden="true"

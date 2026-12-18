@@ -99,6 +99,18 @@ test("preference menu renders outside the scrolling contact list", () => {
   expect(action.closest('[aria-label="Danh sách người dùng"]')).toBeNull();
 });
 
+test("options trigger sits inside the contact row and appears on hover or focus", () => {
+  show();
+  const trigger = screen.getByRole("button", { name: "Tùy chọn cho An" });
+  expect(trigger.closest("li")).toHaveClass("group", "relative");
+  expect(trigger).toHaveClass(
+    "group-hover:opacity-100",
+    "group-focus-within:opacity-100",
+  );
+  expect(trigger).toHaveClass("opacity-0");
+  expect(trigger.closest("button")).toBe(trigger);
+});
+
 test("mute applies only after API success and archive removes a contact from the main section", async () => {
   setConversationPreference.mockImplementation(async (_id, values) => ({
     muted: Boolean(values.muted),
