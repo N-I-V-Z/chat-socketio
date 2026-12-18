@@ -45,11 +45,37 @@ cleanup() {
       rollback_failed=1
     fi
   fi
-  if [[ "$rollback_failed" == 0 && -n "$previous_server" && -n "$previous_client" ]]; then
+  if [[ "$rollback_failed" == 0 && "$rollback_needed" == 0 ]]; then
+    prune_old_images
+  elif [[ "$rollback_failed" == 0 && -n "$previous_server" && -n "$previous_client" ]]; then
     docker image rm "$previous_server" "$previous_client" >/dev/null 2>&1 || true
   fi
   rm -rf -- "$scratch"
   exit "$exit_status"
+}
+
+# Keep the deployed image plus the two most recently created SHA-tagged images
+# for each application repository. Never remove an image used by a container.
+prune_repository() {
+  local repository="$1" current_tag="$2"
+  local retained=0 tag image
+  while IFS=' ' read -r tag image; do
+    [[ -n "$tag" && "$tag" != "$current_tag" ]] || continue
+    if (( retained < 2 )); then
+      retained=$((retained + 1))
+      continue
+    fi
+    if docker ps -a --filter "ancestor=$image" -q | grep -q .; then
+      echo "Keeping in-use image $image"
+      continue
+    fi
+    docker image rm "$image" >/dev/null 2>&1 || true
+  done < <(docker image ls "$repository" --format '{{.Tag}} {{.ID}}' | awk '$1 ~ /^[0-9a-f]{40}$/')
+}
+
+prune_old_images() {
+  prune_repository nivz0911/chat-socketio-server "${tag}"
+  prune_repository nivz0911/chat-socketio-client "${tag}"
 }
 trap cleanup EXIT
 
