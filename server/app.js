@@ -9,6 +9,7 @@ const { failure } = require("./utils/apiResponse");
 const metrics = require("./services/metrics");
 const logger = require("./services/logger");
 const writeRateLimiter = require("./middleware/writeRateLimiter");
+const requireTrustedOrigin = require("./middleware/requireTrustedOrigin");
 
 function createApp({ io, readiness } = {}) {
   const app = express();
@@ -70,6 +71,10 @@ function createApp({ io, readiness } = {}) {
       .json({ status: ready ? "ready" : "unavailable" });
   });
   app.use("/api/v1", writeRateLimiter);
+  app.use("/api/v1", (req, res, next) => {
+    if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return next();
+    return requireTrustedOrigin(req, res, next);
+  });
   initRouters(app);
   app.use((_req, res) =>
     failure(res, 404, "ROUTE_NOT_FOUND", "Route not found"),
