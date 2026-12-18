@@ -133,8 +133,8 @@ test("message history cache invalidates only after the write transaction commits
     conversationService.getOrCreateDirectConversation;
   let transactionCommitted = false;
   const invalidatedKeys = [];
-  db.sequelize.transaction = async (callback) => {
-    const result = await callback({ id: "transaction" });
+  db.sequelize.transaction = async (...args) => {
+    const result = await args.at(-1)({ id: "transaction" });
     transactionCommitted = true;
     return result;
   };

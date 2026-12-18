@@ -37,8 +37,8 @@ test("message model and migration support reply and mutation metadata", async ()
 
 test("reply creation rejects a target from another conversation", async () => {
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback({ id: "tx" }),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)({ id: "tx" }),
     ),
     replace(db.ConversationParticipant, "findAll", async () => [
       { userId: 7 },
@@ -68,8 +68,8 @@ test("reply creation rejects a target from another conversation", async () => {
 test("reply creation stores the target ID after verifying it is active", async () => {
   let created;
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback({ id: "tx" }),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)({ id: "tx" }),
     ),
     replace(db.ConversationParticipant, "findAll", async () => [
       { userId: 7 },
@@ -277,8 +277,8 @@ test("only the author can edit an active text message", async () => {
     },
   };
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback({ LOCK: { UPDATE: "UPDATE" } }),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)({ LOCK: { UPDATE: "UPDATE" } }),
     ),
     replace(db.ConversationParticipant, "findOne", async () => ({
       conversationId: 55,
@@ -331,8 +331,8 @@ test("unsend leaves a tombstone and revokes attached files", async () => {
   };
   let revoked;
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback({ LOCK: { UPDATE: "UPDATE" } }),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)({ LOCK: { UPDATE: "UPDATE" } }),
     ),
     replace(db.ConversationParticipant, "findOne", async () => ({
       conversationId: 55,
@@ -373,7 +373,7 @@ test("unsend leaves a tombstone and revokes attached files", async () => {
 test("a competing mutation cannot overwrite an unsend with the same revision", async () => {
   let updateWhere;
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) => callback({})),
+    replace(db.sequelize, "transaction", async (...args) => args.at(-1)({})),
     replace(db.ConversationParticipant, "findOne", async () => ({
       conversationId: 55,
     })),
@@ -408,7 +408,7 @@ test("a competing mutation cannot overwrite an unsend with the same revision", a
 
 test("repeating an unsend returns a redacted tombstone without another event", async () => {
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) => callback({})),
+    replace(db.sequelize, "transaction", async (...args) => args.at(-1)({})),
     replace(db.ConversationParticipant, "findOne", async () => ({
       conversationId: 55,
     })),

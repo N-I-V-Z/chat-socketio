@@ -19,8 +19,8 @@ test("file-only messages attach owned pending files in the message transaction",
   const updates = [];
   const archiveUpdates = [];
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback(transaction),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)(transaction),
     ),
     replace(db.ConversationParticipant, "findAll", async () => [
       { userId: 7 },
@@ -331,8 +331,8 @@ test("after cursor rejects nonparticipants", async () => {
 
 test("direct conversation writes commit before invalidating latest and legacy pages", async () => {
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback({ id: "transaction" }),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)({ id: "transaction" }),
     ),
   ];
   const invalidatedKeys = [];
@@ -383,8 +383,8 @@ test("direct conversation writes commit before invalidating latest and legacy pa
   );
 
   const originalTransaction = db.sequelize.transaction;
-  db.sequelize.transaction = async (callback) => {
-    const value = await callback({ id: "transaction" });
+  db.sequelize.transaction = async (...args) => {
+    const value = await args.at(-1)({ id: "transaction" });
     transactionCommitted = true;
     return value;
   };
@@ -409,9 +409,9 @@ test("direct conversation writes commit before invalidating latest and legacy pa
 
 test("message creation fails atomically when its outbox event cannot be saved", async () => {
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) => {
+    replace(db.sequelize, "transaction", async (...args) => {
       try {
-        const result = await callback({ id: "transaction" });
+        const result = await args.at(-1)({ id: "transaction" });
         transactionCommitted = true;
         return result;
       } catch (error) {
@@ -449,8 +449,8 @@ test("message creation fails atomically when its outbox event cannot be saved", 
 
 test("conversation writes reject participants outside the direct-chat scope", async () => {
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback({ id: "transaction" }),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)({ id: "transaction" }),
     ),
     replace(db.ConversationParticipant, "findAll", async () => [
       { userId: 3 },

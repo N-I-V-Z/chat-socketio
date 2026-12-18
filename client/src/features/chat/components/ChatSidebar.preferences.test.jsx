@@ -92,6 +92,13 @@ test("archived chats stay recoverable and muted chats keep their unread badge", 
   expect(screen.getByLabelText("2 tin nhắn chưa đọc")).toBeInTheDocument();
 });
 
+test("preference menu renders outside the scrolling contact list", () => {
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Tùy chọn cho An" }));
+  const action = screen.getByRole("button", { name: "Lưu trữ An" });
+  expect(action.closest('[aria-label="Danh sách người dùng"]')).toBeNull();
+});
+
 test("mute applies only after API success and archive removes a contact from the main section", async () => {
   setConversationPreference.mockImplementation(async (_id, values) => ({
     muted: Boolean(values.muted),

@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import {
@@ -42,6 +43,7 @@ function ChatSidebar({
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [openPreferenceMenu, setOpenPreferenceMenu] = useState(null);
+  const [menuPosition, setMenuPosition] = useState(null);
   const [busyPreferenceId, setBusyPreferenceId] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
   const [searchParams] = useSearchParams();
@@ -52,6 +54,16 @@ function ChatSidebar({
     if (inviteRoute) setMode("invitations");
     else if (peerRoute) setMode("contacts");
   }, [inviteRoute, peerRoute]);
+  useEffect(() => {
+    if (openPreferenceMenu === null) return undefined;
+    const close = () => setOpenPreferenceMenu(null);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [openPreferenceMenu]);
   const fileInputRef = useRef(null);
   const dispatch = useDispatch();
   const queryClient = useQueryClient();
@@ -123,41 +135,62 @@ function ChatSidebar({
           title={`Tùy chọn cho ${listedUser.userName}`}
           aria-expanded={openPreferenceMenu === peerId}
           disabled={busyPreferenceId !== null}
-          onClick={() =>
-            setOpenPreferenceMenu((current) =>
-              current === peerId ? null : peerId,
-            )
-          }
+          onClick={(event) => {
+            if (openPreferenceMenu === peerId) {
+              setOpenPreferenceMenu(null);
+              return;
+            }
+            const rect = event.currentTarget.getBoundingClientRect();
+            setMenuPosition({
+              left: Math.max(
+                8,
+                Math.min(rect.right - 176, window.innerWidth - 184),
+              ),
+              top:
+                rect.bottom + 96 > window.innerHeight
+                  ? Math.max(8, rect.top - 96)
+                  : rect.bottom + 4,
+            });
+            setOpenPreferenceMenu(peerId);
+          }}
           className="grid size-9 place-items-center rounded-lg text-muted hover:bg-white/[0.06] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50"
         >
           <MoreVertical aria-hidden="true" className="size-4" />
         </button>
-        {openPreferenceMenu === peerId && (
-          <div className="absolute right-0 top-full z-20 mt-1 min-w-44 rounded-xl border border-white/15 bg-surface p-1 shadow-float">
-            <button
-              type="button"
-              onClick={() =>
-                void changePreference(listedUser, { muted: !listedUser.muted })
-              }
-              className="w-full rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-white/[0.06]"
+        {openPreferenceMenu === peerId &&
+          menuPosition &&
+          createPortal(
+            <div
+              className="fixed z-50 min-w-44 rounded-xl border border-white/15 bg-surface p-1 shadow-float"
+              style={menuPosition}
             >
-              {listedUser.muted ? "Bật thông báo" : "Tắt thông báo"}{" "}
-              {listedUser.userName}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void changePreference(listedUser, {
-                  archived: !listedUser.archived,
-                })
-              }
-              className="w-full rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-white/[0.06]"
-            >
-              {listedUser.archived ? "Bỏ lưu trữ" : "Lưu trữ"}{" "}
-              {listedUser.userName}
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                onClick={() =>
+                  void changePreference(listedUser, {
+                    muted: !listedUser.muted,
+                  })
+                }
+                className="w-full rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-white/[0.06]"
+              >
+                {listedUser.muted ? "Bật thông báo" : "Tắt thông báo"}{" "}
+                {listedUser.userName}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void changePreference(listedUser, {
+                    archived: !listedUser.archived,
+                  })
+                }
+                className="w-full rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-white/[0.06]"
+              >
+                {listedUser.archived ? "Bỏ lưu trữ" : "Lưu trữ"}{" "}
+                {listedUser.userName}
+              </button>
+            </div>,
+            document.body,
+          )}
       </div>
     );
   };
