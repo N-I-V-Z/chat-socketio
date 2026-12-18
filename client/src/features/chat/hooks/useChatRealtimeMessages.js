@@ -11,6 +11,9 @@ function useChatRealtimeMessages({ socket, queryClient, currentUserIdRef }) {
   useEffect(() => {
     const handleReceiveMessage = (event) => {
       appendSocketMessage(queryClient, currentUserIdRef.current, event);
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.chatUsers(currentUserIdRef.current),
+      });
       if (Number(event.senderId) !== currentUserIdRef.current) {
         queryClient.invalidateQueries({
           queryKey: queryKeys.unreadSummary(currentUserIdRef.current),

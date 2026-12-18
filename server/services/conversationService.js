@@ -22,15 +22,19 @@ async function getOrCreateDirectConversation(
 ) {
   const first = parseUserId(firstUserId);
   const second = parseUserId(secondUserId);
-  await friendshipService.requireFriend(first, second, transaction);
-
   if (!transaction) {
-    return db.sequelize.transaction((activeTransaction) =>
-      getOrCreateDirectConversation(first, second, {
-        transaction: activeTransaction,
-      }),
+    return db.sequelize.transaction(
+      {
+        isolationLevel: db.Sequelize.Transaction.ISOLATION_LEVELS.SERIALIZABLE,
+      },
+      (activeTransaction) =>
+        getOrCreateDirectConversation(first, second, {
+          transaction: activeTransaction,
+        }),
     );
   }
+
+  await friendshipService.requireFriend(first, second, transaction);
 
   const participantIds = [...new Set([first, second])];
   const directPairKey = getDirectPairKey(first, second);

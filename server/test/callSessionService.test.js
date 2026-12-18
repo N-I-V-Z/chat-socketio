@@ -3,6 +3,7 @@ const test = require("node:test");
 const db = require("../models");
 const redisConnection = require("../services/redisConnection");
 const calls = require("../services/callSessionService");
+const blocks = require("../services/blockService");
 db.Friendship.findOne = async () => ({ friendshipId: 1, status: "accepted" });
 
 test("call session binds signaling to the accepted sockets", async () => {
@@ -10,10 +11,12 @@ test("call session binds signaling to the accepted sockets", async () => {
     user: db.Users.findByPk,
     conversation: db.Conversation.findOne,
     redis: redisConnection.getClient,
+    block: blocks.isBlockedEitherWay,
   };
   const values = new Map();
   db.Users.findByPk = async () => ({ userId: 2, isActive: true });
   db.Conversation.findOne = async () => ({ conversationId: 9 });
+  blocks.isBlockedEitherWay = async () => false;
   redisConnection.getClient = () => ({
     isReady: true,
     async get(key) {
@@ -84,6 +87,7 @@ test("call session binds signaling to the accepted sockets", async () => {
     await calls.transition(session.id, 1, "caller-socket", "end");
     await assert.rejects(calls.get(session.id), { code: "CALL_NOT_FOUND" });
   } finally {
+    blocks.isBlockedEitherWay = original.block;
     db.Users.findByPk = original.user;
     db.Conversation.findOne = original.conversation;
     redisConnection.getClient = original.redis;

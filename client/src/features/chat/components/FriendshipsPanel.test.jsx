@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ToastProvider } from "../../../shared/ui/ToastProvider";
 import FriendshipsPanel from "./FriendshipsPanel";
 import {
+  blockUser,
   actOnFriendInvitation,
   listFriendInvitations,
   lookupFriend,
@@ -24,6 +25,7 @@ jest.mock("../../../shared/ui/Dialog", () => ({
 }));
 
 jest.mock("../api", () => ({
+  blockUser: jest.fn(),
   actOnFriendInvitation: jest.fn(),
   listFriendInvitations: jest.fn(),
   lookupFriend: jest.fn(),
@@ -61,6 +63,31 @@ beforeEach(() => {
   });
   actOnFriendInvitation.mockResolvedValue({ status: "accepted" });
   removeFriendship.mockResolvedValue({ friendshipId: 15, otherUserId: 11 });
+  blockUser.mockResolvedValue({ blockedUserId: 11 });
+});
+
+test("blocking a friend requires confirmation and removes the contact", async () => {
+  let friends = [{ invitationId: 15, userId: 11, userName: "Chi" }];
+  listFriendInvitations.mockImplementation(async () => ({
+    received: [],
+    sent: [],
+    friends,
+  }));
+  blockUser.mockImplementation(async () => {
+    friends = [];
+    return { blockedUserId: 11 };
+  });
+  show("invitations");
+  fireEvent.click(await screen.findByRole("button", { name: "Chặn Chi" }));
+  expect(blockUser).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole("dialog", { name: "Chặn người dùng" }),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Xác nhận chặn" }));
+  await waitFor(() => expect(blockUser).toHaveBeenCalledWith(11));
+  expect(
+    await screen.findByRole("heading", { name: "Bạn bè (0)" }),
+  ).toBeInTheDocument();
 });
 
 test("finds by code and sends an invitation without editing the current code", async () => {

@@ -3,7 +3,12 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { MemoryRouter } from "react-router-dom";
 import SettingsPage from "./SettingsPage";
-import { getFriendCode, updateFriendCode } from "../chat/api";
+import {
+  getFriendCode,
+  updateFriendCode,
+  listBlockedUsers,
+  unblockUser,
+} from "../chat/api";
 import {
   disablePushNotifications,
   enablePushNotifications,
@@ -18,6 +23,8 @@ jest.mock("../../shared/notifications/pushClient", () => ({
 jest.mock("../chat/api", () => ({
   getFriendCode: jest.fn(),
   updateFriendCode: jest.fn(),
+  listBlockedUsers: jest.fn(),
+  unblockUser: jest.fn(),
 }));
 
 beforeEach(() => {
@@ -30,6 +37,20 @@ beforeEach(() => {
   disablePushNotifications.mockResolvedValue();
   getFriendCode.mockResolvedValue("MYCODE123");
   updateFriendCode.mockResolvedValue("NEWCODE123");
+  listBlockedUsers.mockResolvedValue([{ userId: 9, userName: "An" }]);
+  unblockUser.mockResolvedValue({ blockedUserId: 9 });
+});
+
+test("settings lists blocked users and unblocking does not recreate a contact", async () => {
+  render(
+    <MemoryRouter>
+      <SettingsPage />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("An")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Bỏ chặn An" }));
+  await waitFor(() => expect(unblockUser).toHaveBeenCalledWith(9));
+  await waitFor(() => expect(screen.queryByText("An")).not.toBeInTheDocument());
 });
 
 afterEach(() => jest.clearAllMocks());

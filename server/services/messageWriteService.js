@@ -10,6 +10,7 @@ const httpError = require("../utils/httpError");
 const attachmentService = require("./messageAttachmentService");
 const friendshipService = require("./friendshipService");
 const notificationService = require("./notificationService");
+const preferences = require("./conversationPreferenceService");
 const { toPlainMessage, withReplySummary } = require("./messageView");
 
 async function recordMessageCreated({
@@ -92,158 +93,171 @@ async function sendMessageInTransaction({
   }
   let result;
   try {
-    result = await db.sequelize.transaction(async (transaction) => {
-      let resolvedConversationId = conversationId;
-      let resolvedReceiverId = receiverId;
+    result = await db.sequelize.transaction(
+      {
+        isolationLevel: db.Sequelize.Transaction.ISOLATION_LEVELS.SERIALIZABLE,
+      },
+      async (transaction) => {
+        let resolvedConversationId = conversationId;
+        let resolvedReceiverId = receiverId;
 
-      if (!resolvedConversationId) {
-        const conversation =
-          await conversationService.getOrCreateDirectConversation(
+        if (!resolvedConversationId) {
+          const conversation =
+            await conversationService.getOrCreateDirectConversation(
+              senderId,
+              resolvedReceiverId,
+              { transaction },
+            );
+          resolvedConversationId = conversation.conversationId;
+        } else {
+          const participants = await db.ConversationParticipant.findAll({
+            attributes: ["userId"],
+            where: { conversationId: resolvedConversationId },
+            order: [["userId", "ASC"]],
+            transaction,
+          });
+          const participantIds = participants.map(({ userId }) =>
+            Number(userId),
+          );
+
+          if (!participantIds.includes(Number(senderId))) {
+            throw httpError(
+              404,
+              "CONVERSATION_NOT_FOUND",
+              "Conversation not found",
+            );
+          }
+          if (participantIds.length < 1 || participantIds.length > 2) {
+            throw httpError(
+              409,
+              "GROUP_MESSAGES_UNSUPPORTED",
+              "Group messaging is not available",
+            );
+          }
+
+          resolvedReceiverId =
+            participantIds.find((userId) => userId !== Number(senderId)) ??
+            Number(senderId);
+          await friendshipService.requireFriend(
             senderId,
             resolvedReceiverId,
-            { transaction },
+            transaction,
           );
-        resolvedConversationId = conversation.conversationId;
-      } else {
-        const participants = await db.ConversationParticipant.findAll({
+        }
+
+        if (attachmentIds.length) {
+          const pendingAttachments = await db.MessageAttachment.findAll({
+            where: {
+              attachmentId: attachmentIds,
+              conversationId: resolvedConversationId,
+              uploaderId: senderId,
+              MessageId: null,
+              cleanupState: "pending",
+              expiresAt: { [Op.gt]: new Date() },
+            },
+            transaction,
+          });
+          if (pendingAttachments.length !== attachmentIds.length)
+            throw httpError(
+              409,
+              "ATTACHMENT_UNAVAILABLE",
+              "One or more files are unavailable",
+            );
+        }
+        if (replyToMessageId !== null) {
+          const target = await db.Message.findOne({
+            where: { MessageId: replyToMessageId },
+            transaction,
+          });
+          if (
+            !target ||
+            Number(target.ConversationId) !== Number(resolvedConversationId) ||
+            target.deletedAt
+          ) {
+            throw httpError(
+              404,
+              "REPLY_TARGET_NOT_FOUND",
+              "Reply target not found",
+            );
+          }
+        }
+        const savedMessage = await db.Message.create(
+          {
+            ConversationId: resolvedConversationId,
+            SenderId: senderId,
+            MessageText: message,
+            ...(replyToMessageId !== null ? { replyToMessageId } : {}),
+            ...(clientMessageId ? { clientMessageId } : {}),
+          },
+          { transaction },
+        );
+        await notificationService.recordMessage(
+          resolvedReceiverId,
+          senderId,
+          savedMessage.MessageId,
+          resolvedConversationId,
+          transaction,
+        );
+        if (Number(resolvedReceiverId) !== Number(senderId))
+          await preferences.clearArchiveForIncoming(
+            resolvedReceiverId,
+            resolvedConversationId,
+            transaction,
+          );
+        for (const [position, attachmentId] of attachmentIds.entries()) {
+          const [updated] = await db.MessageAttachment.update(
+            {
+              MessageId: savedMessage.MessageId,
+              position,
+              cleanupState: "attached",
+            },
+            {
+              where: { attachmentId, MessageId: null, cleanupState: "pending" },
+              transaction,
+            },
+          );
+          if (updated !== 1)
+            throw httpError(
+              409,
+              "ATTACHMENT_UNAVAILABLE",
+              "File was already sent",
+            );
+        }
+
+        const allParticipants = await db.ConversationParticipant.findAll({
           attributes: ["userId"],
           where: { conversationId: resolvedConversationId },
-          order: [["userId", "ASC"]],
           transaction,
         });
-        const participantIds = participants.map(({ userId }) => Number(userId));
+        const participantUserIds = allParticipants.map((p) => Number(p.userId));
 
-        if (!participantIds.includes(Number(senderId))) {
-          throw httpError(
-            404,
-            "CONVERSATION_NOT_FOUND",
-            "Conversation not found",
-          );
-        }
-        if (participantIds.length < 1 || participantIds.length > 2) {
-          throw httpError(
-            409,
-            "GROUP_MESSAGES_UNSUPPORTED",
-            "Group messaging is not available",
-          );
-        }
-
-        resolvedReceiverId =
-          participantIds.find((userId) => userId !== Number(senderId)) ??
-          Number(senderId);
-        await friendshipService.requireFriend(
+        await recordMessageCreated({
+          conversationId: resolvedConversationId,
+          messageId: savedMessage.MessageId,
           senderId,
-          resolvedReceiverId,
-          transaction,
-        );
-      }
-
-      if (attachmentIds.length) {
-        const pendingAttachments = await db.MessageAttachment.findAll({
-          where: {
-            attachmentId: attachmentIds,
-            conversationId: resolvedConversationId,
-            uploaderId: senderId,
-            MessageId: null,
-            cleanupState: "pending",
-            expiresAt: { [Op.gt]: new Date() },
-          },
+          recipientUserIds:
+            participantUserIds.length > 0
+              ? participantUserIds
+              : [resolvedReceiverId],
           transaction,
         });
-        if (pendingAttachments.length !== attachmentIds.length)
-          throw httpError(
-            409,
-            "ATTACHMENT_UNAVAILABLE",
-            "One or more files are unavailable",
-          );
-      }
-      if (replyToMessageId !== null) {
-        const target = await db.Message.findOne({
-          where: { MessageId: replyToMessageId },
-          transaction,
-        });
-        if (
-          !target ||
-          Number(target.ConversationId) !== Number(resolvedConversationId) ||
-          target.deletedAt
-        ) {
-          throw httpError(
-            404,
-            "REPLY_TARGET_NOT_FOUND",
-            "Reply target not found",
-          );
-        }
-      }
-      const savedMessage = await db.Message.create(
-        {
-          ConversationId: resolvedConversationId,
-          SenderId: senderId,
-          MessageText: message,
-          ...(replyToMessageId !== null ? { replyToMessageId } : {}),
-          ...(clientMessageId ? { clientMessageId } : {}),
-        },
-        { transaction },
-      );
-      await notificationService.recordMessage(
-        resolvedReceiverId,
-        senderId,
-        savedMessage.MessageId,
-        resolvedConversationId,
-        transaction,
-      );
-      for (const [position, attachmentId] of attachmentIds.entries()) {
-        const [updated] = await db.MessageAttachment.update(
+
+        await auditLogService.recordEvent(
           {
-            MessageId: savedMessage.MessageId,
-            position,
-            cleanupState: "attached",
+            eventType: auditLogService.EVENT_TYPES.MESSAGE_SENT,
+            actorUserId: senderId,
+            targetUserId: resolvedReceiverId,
           },
-          {
-            where: { attachmentId, MessageId: null, cleanupState: "pending" },
-            transaction,
-          },
+          { transaction },
         );
-        if (updated !== 1)
-          throw httpError(
-            409,
-            "ATTACHMENT_UNAVAILABLE",
-            "File was already sent",
-          );
-      }
 
-      const allParticipants = await db.ConversationParticipant.findAll({
-        attributes: ["userId"],
-        where: { conversationId: resolvedConversationId },
-        transaction,
-      });
-      const participantUserIds = allParticipants.map((p) => Number(p.userId));
-
-      await recordMessageCreated({
-        conversationId: resolvedConversationId,
-        messageId: savedMessage.MessageId,
-        senderId,
-        recipientUserIds:
-          participantUserIds.length > 0
-            ? participantUserIds
-            : [resolvedReceiverId],
-        transaction,
-      });
-
-      await auditLogService.recordEvent(
-        {
-          eventType: auditLogService.EVENT_TYPES.MESSAGE_SENT,
-          actorUserId: senderId,
-          targetUserId: resolvedReceiverId,
-        },
-        { transaction },
-      );
-
-      return {
-        savedMessage,
-        conversationId: resolvedConversationId,
-        receiverId: resolvedReceiverId,
-      };
-    });
+        return {
+          savedMessage,
+          conversationId: resolvedConversationId,
+          receiverId: resolvedReceiverId,
+        };
+      },
+    );
   } catch (error) {
     if (
       clientMessageId &&
@@ -286,8 +300,18 @@ async function sendMessageInTransaction({
   );
 }
 
-async function addMessageToConversation(senderId, conversationId, message, options = {}) {
-  return sendMessageInTransaction({ senderId, conversationId, message, ...options });
+async function addMessageToConversation(
+  senderId,
+  conversationId,
+  message,
+  options = {},
+) {
+  return sendMessageInTransaction({
+    senderId,
+    conversationId,
+    message,
+    ...options,
+  });
 }
 
 async function addMessage(senderId, receiverId, message) {

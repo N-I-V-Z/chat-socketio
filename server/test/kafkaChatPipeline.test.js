@@ -19,6 +19,7 @@ function createPipelineFakes({
   send,
   message: messageOverride,
   notifyUser,
+  canDeliverToPeer = async () => true,
 } = {}) {
   const calls = { emits: [], marks: [], queries: [], sent: [] };
   const consumerHandlers = {};
@@ -97,10 +98,32 @@ function createPipelineFakes({
     logger,
     pollIntervalMs: 60_000,
     pushNotifier: { notifyUser: notifyUser || (async () => {}) },
+    canDeliverToPeer,
   });
 
   return { calls, consumerHandlers, pipeline };
 }
+
+test("queued message does not reach a peer after friendship is removed", async () => {
+  const notified = [];
+  const { calls, pipeline } = createPipelineFakes({
+    canDeliverToPeer: async () => false,
+    notifyUser: async (id) => notified.push(id),
+  });
+  await pipeline.consumeMessage(
+    Buffer.from(
+      JSON.stringify({
+        ...outboxPayload,
+        eventType: "chat.message.created",
+      }),
+    ),
+  );
+  assert.deepEqual(
+    calls.emits.map(({ room }) => room),
+    ["user:7"],
+  );
+  assert.deepEqual(notified, []);
+});
 
 test("outbox relay publishes acknowledged events and consumer fans them to user rooms", async () => {
   const { calls, consumerHandlers, pipeline } = createPipelineFakes();

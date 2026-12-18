@@ -3,6 +3,7 @@ const { Op } = require("sequelize");
 const db = require("../models");
 const httpError = require("../utils/httpError");
 const notifications = require("./notificationService");
+const blocks = require("./blockService");
 
 function normalizeCode(value) {
   const code = typeof value === "string" ? value.trim().toUpperCase() : "";
@@ -40,7 +41,10 @@ async function isFriend(first, second, transaction) {
     attributes: ["friendshipId"],
     ...(transaction ? { transaction } : {}),
   });
-  return Boolean(row);
+  return (
+    Boolean(row) &&
+    !(await blocks.isBlockedEitherWay(first, second, transaction))
+  );
 }
 
 async function acceptedFriendIds(userId) {
@@ -111,6 +115,8 @@ async function lookup(code, userId) {
     attributes: ["userId", "userName", "avatarFileId", "friendCode"],
   });
   if (!user || Number(user.userId) === Number(userId))
+    throw httpError(404, "USER_NOT_FOUND", "User not found");
+  if (await blocks.isBlockedEitherWay(userId, user.userId))
     throw httpError(404, "USER_NOT_FOUND", "User not found");
   const relation = await db.Friendship.findOne({
     where: pair(userId, user.userId),
@@ -183,6 +189,8 @@ async function send(userId, code) {
     attributes: ["userId"],
   });
   if (!target) throw httpError(404, "USER_NOT_FOUND", "User not found");
+  if (await blocks.isBlockedEitherWay(userId, target.userId))
+    throw httpError(404, "USER_NOT_FOUND", "User not found");
   const keys = pair(userId, target.userId);
   const existing = await db.Friendship.findOne({ where: keys });
   if (existing)
@@ -196,25 +204,32 @@ async function send(userId, code) {
       "Friendship already exists",
     );
   try {
-    const row = await db.sequelize.transaction(async (transaction) => {
-      const created = await db.Friendship.create(
-        {
-          ...keys,
-          requesterId: userId,
-          recipientId: target.userId,
-          status: "pending",
-        },
-        { transaction },
-      );
-      await notifications.recordFriend(
-        "friend_invitation",
-        target.userId,
-        userId,
-        created.friendshipId,
-        transaction,
-      );
-      return created;
-    });
+    const row = await db.sequelize.transaction(
+      {
+        isolationLevel: db.Sequelize.Transaction.ISOLATION_LEVELS.SERIALIZABLE,
+      },
+      async (transaction) => {
+        if (await blocks.isBlockedEitherWay(userId, target.userId, transaction))
+          throw httpError(404, "USER_NOT_FOUND", "User not found");
+        const created = await db.Friendship.create(
+          {
+            ...keys,
+            requesterId: userId,
+            recipientId: target.userId,
+            status: "pending",
+          },
+          { transaction },
+        );
+        await notifications.recordFriend(
+          "friend_invitation",
+          target.userId,
+          userId,
+          created.friendshipId,
+          transaction,
+        );
+        return created;
+      },
+    );
     return {
       invitationId: row.friendshipId,
       userId: target.userId,
@@ -251,21 +266,34 @@ async function transition(userId, invitationId, action) {
   if (!prior)
     throw httpError(404, "INVITATION_NOT_FOUND", "Invitation not found");
   if (action === "accept") {
-    await db.sequelize.transaction(async (transaction) => {
-      const [count] = await db.Friendship.update(
-        { status: "accepted", acceptedAt: new Date() },
-        { where, transaction },
-      );
-      if (!count)
-        throw httpError(404, "INVITATION_NOT_FOUND", "Invitation not found");
-      await notifications.recordFriend(
-        "friend_accepted",
-        prior.requesterId,
-        prior.recipientId,
-        id,
-        transaction,
-      );
-    });
+    await db.sequelize.transaction(
+      {
+        isolationLevel: db.Sequelize.Transaction.ISOLATION_LEVELS.SERIALIZABLE,
+      },
+      async (transaction) => {
+        if (
+          await blocks.isBlockedEitherWay(
+            prior.requesterId,
+            prior.recipientId,
+            transaction,
+          )
+        )
+          throw httpError(404, "INVITATION_NOT_FOUND", "Invitation not found");
+        const [count] = await db.Friendship.update(
+          { status: "accepted", acceptedAt: new Date() },
+          { where, transaction },
+        );
+        if (!count)
+          throw httpError(404, "INVITATION_NOT_FOUND", "Invitation not found");
+        await notifications.recordFriend(
+          "friend_accepted",
+          prior.requesterId,
+          prior.recipientId,
+          id,
+          transaction,
+        );
+      },
+    );
   } else {
     const count = await db.Friendship.destroy({ where });
     if (!count)

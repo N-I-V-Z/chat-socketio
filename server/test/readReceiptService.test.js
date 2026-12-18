@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { QueryTypes } = require("sequelize");
 const db = require("../models");
+db.UserBlock.findOne = async () => null;
 const readReceiptService = require("../services/readReceiptService");
 require("../services/notificationService").markMessagesRead = async () =>
   undefined;

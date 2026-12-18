@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellRing, Copy, Save, Settings2, UserRound } from "lucide-react";
-import { getFriendCode, updateFriendCode } from "../chat/api";
+import {
+  BellRing,
+  Copy,
+  Save,
+  Settings2,
+  ShieldBan,
+  UserRound,
+} from "lucide-react";
+import {
+  getFriendCode,
+  updateFriendCode,
+  listBlockedUsers,
+  unblockUser,
+} from "../chat/api";
 import {
   disablePushNotifications,
   enablePushNotifications,
@@ -10,6 +22,7 @@ import {
 function SettingsPage() {
   const requestIdRef = useRef(0);
   const codeRequestIdRef = useRef(0);
+  const blockedRequestIdRef = useRef(0);
   const [push, setPush] = useState({ status: "loading", subscription: null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -19,6 +32,24 @@ function SettingsPage() {
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeError, setCodeError] = useState("");
   const [codeNotice, setCodeNotice] = useState("");
+  const [blockedUsers, setBlockedUsers] = useState([]);
+  const [blockedStatus, setBlockedStatus] = useState("loading");
+  const [blockedBusyId, setBlockedBusyId] = useState(null);
+  const [blockedError, setBlockedError] = useState("");
+
+  const loadBlockedUsers = useCallback(async () => {
+    const requestId = ++blockedRequestIdRef.current;
+    setBlockedStatus("loading");
+    try {
+      const users = await listBlockedUsers();
+      if (requestId !== blockedRequestIdRef.current) return;
+      setBlockedUsers(users);
+      setBlockedStatus("ready");
+    } catch {
+      if (requestId !== blockedRequestIdRef.current) return;
+      setBlockedStatus("error");
+    }
+  }, []);
 
   const loadFriendCode = useCallback(async () => {
     const requestId = ++codeRequestIdRef.current;
@@ -64,11 +95,28 @@ function SettingsPage() {
   useEffect(() => {
     void loadPushStatus();
     void loadFriendCode();
+    void loadBlockedUsers();
     return () => {
       requestIdRef.current += 1;
       codeRequestIdRef.current += 1;
+      blockedRequestIdRef.current += 1;
     };
-  }, [loadPushStatus, loadFriendCode]);
+  }, [loadPushStatus, loadFriendCode, loadBlockedUsers]);
+
+  const removeBlock = async (userId) => {
+    setBlockedBusyId(userId);
+    setBlockedError("");
+    try {
+      await unblockUser(userId);
+      setBlockedUsers((users) =>
+        users.filter((user) => Number(user.userId) !== Number(userId)),
+      );
+    } catch {
+      setBlockedError("Không thể bỏ chặn người dùng. Vui lòng thử lại.");
+    } finally {
+      setBlockedBusyId(null);
+    }
+  };
 
   const saveFriendCode = async (event) => {
     event.preventDefault();
@@ -281,6 +329,70 @@ function SettingsPage() {
               {codeNotice && (
                 <p role="status" className="mt-3 text-sm text-cyan-200">
                   {codeNotice}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+        <section
+          aria-labelledby="blocked-users-heading"
+          className="mt-5 rounded-2xl border border-white/10 bg-surface/80 p-5 shadow-panel sm:p-6"
+        >
+          <div className="flex items-start gap-4">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-cyan-200">
+              <ShieldBan aria-hidden="true" className="size-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 id="blocked-users-heading" className="text-lg font-bold">
+                Người đã chặn
+              </h2>
+              <p className="mt-1 text-sm leading-6 text-muted">
+                Bỏ chặn không tự kết bạn lại. Tin nhắn cũ vẫn được giữ.
+              </p>
+              {blockedStatus === "loading" && (
+                <p role="status" className="mt-4 text-sm text-muted">
+                  Đang tải danh sách...
+                </p>
+              )}
+              {blockedStatus === "error" && (
+                <button
+                  type="button"
+                  onClick={() => void loadBlockedUsers()}
+                  className="mt-4 text-sm font-semibold text-cyan-200 underline underline-offset-4"
+                >
+                  Không thể tải danh sách. Thử lại
+                </button>
+              )}
+              {blockedStatus === "ready" && blockedUsers.length === 0 && (
+                <p className="mt-4 text-sm text-muted">Bạn chưa chặn ai.</p>
+              )}
+              {blockedStatus === "ready" && blockedUsers.length > 0 && (
+                <ul className="mt-4 space-y-2">
+                  {blockedUsers.map((user) => (
+                    <li
+                      key={user.userId}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3"
+                    >
+                      <span className="min-w-0 truncate text-sm font-semibold">
+                        {user.userName}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Bỏ chặn ${user.userName}`}
+                        title={`Bỏ chặn ${user.userName}`}
+                        disabled={blockedBusyId !== null}
+                        onClick={() => void removeBlock(user.userId)}
+                        className="min-h-9 shrink-0 rounded-lg border border-cyan-300/20 bg-cyan-300/[0.06] px-3 text-xs font-semibold text-cyan-200 hover:bg-cyan-300/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50"
+                      >
+                        Bỏ chặn
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {blockedError && (
+                <p role="alert" className="mt-3 text-sm text-danger">
+                  {blockedError}
                 </p>
               )}
             </div>

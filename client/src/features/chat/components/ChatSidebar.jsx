@@ -1,11 +1,24 @@
 import { memo, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { Camera, Search, UserPlus } from "lucide-react";
+import {
+  Archive,
+  BellOff,
+  Camera,
+  MoreVertical,
+  Search,
+  UserPlus,
+} from "lucide-react";
 import { useDispatch } from "react-redux";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { login } from "../../auth/store/actions/authAction";
-import { listFriendInvitations, uploadAvatar } from "../api";
+import {
+  listFriendInvitations,
+  setConversationPreference,
+  uploadAvatar,
+} from "../api";
+import { queryKeys } from "../../../shared/api/queryKeys";
 import { prepareAvatar } from "../utils/prepareAvatar";
 import { useToast } from "../../../shared/ui/ToastProvider";
 import Avatar from "../../../shared/ui/Avatar";
@@ -29,6 +42,10 @@ function ChatSidebar({
   const [search, setSearch] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [openPreferenceMenu, setOpenPreferenceMenu] = useState(null);
+  const [menuPosition, setMenuPosition] = useState(null);
+  const [busyPreferenceId, setBusyPreferenceId] = useState(null);
+  const [showArchived, setShowArchived] = useState(false);
   const [searchParams] = useSearchParams();
   const inviteRoute = searchParams.get("friends") === "invitations";
   const peerRoute = searchParams.has("userId");
@@ -37,6 +54,16 @@ function ChatSidebar({
     if (inviteRoute) setMode("invitations");
     else if (peerRoute) setMode("contacts");
   }, [inviteRoute, peerRoute]);
+  useEffect(() => {
+    if (openPreferenceMenu === null) return undefined;
+    const close = () => setOpenPreferenceMenu(null);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [openPreferenceMenu]);
   const fileInputRef = useRef(null);
   const dispatch = useDispatch();
   const queryClient = useQueryClient();
@@ -53,6 +80,123 @@ function ChatSidebar({
       ?.toLocaleLowerCase()
       .includes(search.trim().toLocaleLowerCase()),
   );
+  const activeUsers = filteredUsers.filter(
+    (listedUser) => !listedUser.archived,
+  );
+  const archivedUsers = filteredUsers.filter(
+    (listedUser) => listedUser.archived,
+  );
+
+  const changePreference = async (listedUser, values) => {
+    const peerId = Number(listedUser.userId);
+    setBusyPreferenceId(peerId);
+    try {
+      const result = await setConversationPreference(
+        listedUser.conversationId,
+        values,
+      );
+      queryClient.setQueryData(
+        queryKeys.chatUsers(Number(user.userId)),
+        (current) =>
+          Array.isArray(current)
+            ? current.map((item) =>
+                Number(item.userId) === peerId
+                  ? {
+                      ...item,
+                      muted: Boolean(result.muted),
+                      archived: Boolean(result.archived),
+                    }
+                  : item,
+              )
+            : current,
+      );
+      setOpenPreferenceMenu(null);
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.chatUsers(Number(user.userId)),
+      });
+    } catch {
+      toast(
+        "Không thể thay đổi tùy chọn hội thoại. Vui lòng thử lại.",
+        "error",
+      );
+    } finally {
+      setBusyPreferenceId(null);
+    }
+  };
+
+  const preferenceMenu = (listedUser) => {
+    if (!listedUser.conversationId) return null;
+    const peerId = Number(listedUser.userId);
+    return (
+      <div className="absolute right-2 top-1/2 z-10 -translate-y-1/2">
+        <button
+          type="button"
+          aria-label={`Tùy chọn cho ${listedUser.userName}`}
+          title={`Tùy chọn cho ${listedUser.userName}`}
+          aria-expanded={openPreferenceMenu === peerId}
+          disabled={busyPreferenceId !== null}
+          onClick={(event) => {
+            if (openPreferenceMenu === peerId) {
+              setOpenPreferenceMenu(null);
+              return;
+            }
+            const rect = event.currentTarget.getBoundingClientRect();
+            setMenuPosition({
+              left: Math.max(
+                8,
+                Math.min(rect.right - 176, window.innerWidth - 184),
+              ),
+              top:
+                rect.bottom + 96 > window.innerHeight
+                  ? Math.max(8, rect.top - 96)
+                  : rect.bottom + 4,
+            });
+            setOpenPreferenceMenu(peerId);
+          }}
+          className={cn(
+            "grid size-9 place-items-center rounded-lg bg-surface text-muted transition-opacity hover:bg-white/[0.06] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+            openPreferenceMenu === peerId ? "opacity-100" : "opacity-0",
+          )}
+        >
+          <MoreVertical aria-hidden="true" className="size-4" />
+        </button>
+        {openPreferenceMenu === peerId &&
+          menuPosition &&
+          createPortal(
+            <div
+              className="fixed z-50 min-w-44 rounded-xl border border-white/15 bg-surface p-1 shadow-float"
+              style={menuPosition}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  void changePreference(listedUser, {
+                    muted: !listedUser.muted,
+                  })
+                }
+                className="w-full rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-white/[0.06]"
+              >
+                {listedUser.muted ? "Bật thông báo" : "Tắt thông báo"}{" "}
+                {listedUser.userName}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void changePreference(listedUser, {
+                    archived: !listedUser.archived,
+                  })
+                }
+                className="w-full rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-white/[0.06]"
+              >
+                {listedUser.archived ? "Bỏ lưu trữ" : "Lưu trữ"}{" "}
+                {listedUser.userName}
+              </button>
+            </div>,
+            document.body,
+          )}
+      </div>
+    );
+  };
 
   const handleAvatarChange = async (event) => {
     const file = event.target.files?.[0];
@@ -177,7 +321,10 @@ function ChatSidebar({
             <h2 className="text-sm font-bold tracking-[-0.02em]">Liên hệ</h2>
             {!isUserListPending && (
               <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] font-medium text-muted">
-                {userList.length.toString().padStart(2, "0")}
+                {userList
+                  .filter((item) => !item.archived)
+                  .length.toString()
+                  .padStart(2, "0")}
               </span>
             )}
           </div>
@@ -233,7 +380,7 @@ function ChatSidebar({
                 </button>
               </li>
             )}
-            {filteredUsers.map((listedUser) => {
+            {activeUsers.map((listedUser) => {
               const isSelected = Number(listedUser.userId) === selectedUserId;
               const isOnline =
                 isSocketConnected && listedUser.isOnline === true;
@@ -245,7 +392,7 @@ function ChatSidebar({
               const unreadCount =
                 unreadCountByPeer.get(Number(listedUser.userId)) || 0;
               return (
-                <li key={listedUser.userId}>
+                <li key={listedUser.userId} className="group relative">
                   <motion.button
                     type="button"
                     aria-current={isSelected ? "true" : undefined}
@@ -257,7 +404,7 @@ function ChatSidebar({
                     whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
                     transition={{ type: "spring", stiffness: 440, damping: 28 }}
                     className={cn(
-                      "flex min-h-16 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
+                      "flex min-h-16 min-w-0 w-full items-center gap-3 rounded-xl border py-2 pl-3 pr-12 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
                       isSelected
                         ? "border-cyan-300/15 bg-cyan-300/[0.08] text-cyan-100"
                         : "border-transparent text-ink hover:border-white/[0.06] hover:bg-white/[0.04]",
@@ -288,6 +435,12 @@ function ChatSidebar({
                     <span className="truncate text-sm font-semibold">
                       {listedUser.userName}
                     </span>
+                    {listedUser.muted && (
+                      <BellOff
+                        aria-label="Đã tắt thông báo"
+                        className="size-4 shrink-0 text-muted"
+                      />
+                    )}
                     {unreadCount > 0 && (
                       <span
                         aria-label={`${unreadCount} tin nhắn chưa đọc`}
@@ -297,6 +450,7 @@ function ChatSidebar({
                       </span>
                     )}
                   </motion.button>
+                  {preferenceMenu(listedUser)}
                   <span
                     id={`contact-presence-${listedUser.userId}`}
                     className="sr-only"
@@ -320,13 +474,67 @@ function ChatSidebar({
             )}
             {!isUserListPending &&
               !isUserListError &&
-              filteredUsers.length === 0 && (
+              activeUsers.length === 0 && (
                 <li className="px-2 py-3 text-sm text-muted">
                   {userList.length === 0
                     ? "Chưa có bạn bè. Nhấn Thêm bạn mới để tìm bạn."
-                    : "Không tìm thấy người liên hệ."}
+                    : archivedUsers.length > 0
+                      ? "Các hội thoại còn lại đã được lưu trữ."
+                      : "Không tìm thấy người liên hệ."}
                 </li>
               )}
+            {archivedUsers.length > 0 && (
+              <li className="border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  aria-expanded={showArchived}
+                  onClick={() => setShowArchived((current) => !current)}
+                  className="min-h-10 w-full rounded-lg px-3 text-left text-xs font-semibold text-muted hover:bg-white/[0.04] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                >
+                  Đã lưu trữ ({archivedUsers.length})
+                </button>
+                {showArchived && (
+                  <ul className="mt-2 space-y-1.5">
+                    {archivedUsers.map((listedUser) => {
+                      const unreadCount =
+                        unreadCountByPeer.get(Number(listedUser.userId)) || 0;
+                      return (
+                        <li key={listedUser.userId} className="group relative">
+                          <button
+                            type="button"
+                            onClick={() => onSelectUser(listedUser.userId)}
+                            className="flex min-h-12 min-w-0 w-full items-center gap-2 rounded-xl py-2 pl-3 pr-12 text-left text-sm text-ink hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                          >
+                            <Archive
+                              aria-hidden="true"
+                              className="size-4 shrink-0 text-muted"
+                            />
+                            <span className="min-w-0 flex-1 truncate">
+                              {listedUser.userName}
+                            </span>
+                            {listedUser.muted && (
+                              <BellOff
+                                aria-label="Đã tắt thông báo"
+                                className="size-4 shrink-0 text-muted"
+                              />
+                            )}
+                            {unreadCount > 0 && (
+                              <span
+                                aria-label={`${unreadCount} tin nhắn chưa đọc`}
+                                className="rounded-full bg-cyan-300 px-2 text-xs font-bold text-slate-950"
+                              >
+                                {unreadCount > 99 ? "99+" : unreadCount}
+                              </span>
+                            )}
+                          </button>
+                          {preferenceMenu(listedUser)}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </li>
+            )}
           </ul>
         </>
       ) : (

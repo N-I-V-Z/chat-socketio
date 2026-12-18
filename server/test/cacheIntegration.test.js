@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const db = require("../models");
+db.ConversationPreference.update = async () => [0];
 const authService = require("../services/authService");
 const cacheService = require("../services/cacheService");
 const cacheKeys = require("../services/cacheKeys");
@@ -39,6 +40,8 @@ test("conversation page keys separate the latest page from cursor pages", () => 
 test("user list includes accepted friends and live presence", async () => {
   const originalList = friendshipService.list;
   const originalGetOnline = presenceService.getOnlineUserIds;
+  const originalConversations = db.Conversation.findAll;
+  const originalPreferences = db.ConversationPreference.findAll;
   let onlineUserIds = new Set([3]);
   friendshipService.list = async () => ({
     friends: [{ userId: 3, userName: "member" }],
@@ -49,19 +52,39 @@ test("user list includes accepted friends and live presence", async () => {
     assert.deepEqual(ids, [3]);
     return onlineUserIds;
   };
+  db.Conversation.findAll = async () => [];
+  db.ConversationPreference.findAll = async () => [];
 
   try {
     const users = await userService.getAll("7");
     assert.deepEqual(users, [
-      { userId: 3, userName: "member", avatarFileId: null, isOnline: true },
+      {
+        userId: 3,
+        userName: "member",
+        avatarFileId: null,
+        isOnline: true,
+        conversationId: null,
+        muted: false,
+        archived: false,
+      },
     ]);
     onlineUserIds = new Set();
     assert.deepEqual(await userService.getAll("7"), [
-      { userId: 3, userName: "member", avatarFileId: null, isOnline: false },
+      {
+        userId: 3,
+        userName: "member",
+        avatarFileId: null,
+        isOnline: false,
+        conversationId: null,
+        muted: false,
+        archived: false,
+      },
     ]);
   } finally {
     friendshipService.list = originalList;
     presenceService.getOnlineUserIds = originalGetOnline;
+    db.Conversation.findAll = originalConversations;
+    db.ConversationPreference.findAll = originalPreferences;
   }
 });
 
@@ -110,8 +133,8 @@ test("message history cache invalidates only after the write transaction commits
     conversationService.getOrCreateDirectConversation;
   let transactionCommitted = false;
   const invalidatedKeys = [];
-  db.sequelize.transaction = async (callback) => {
-    const result = await callback({ id: "transaction" });
+  db.sequelize.transaction = async (...args) => {
+    const result = await args.at(-1)({ id: "transaction" });
     transactionCommitted = true;
     return result;
   };

@@ -65,6 +65,8 @@ test("API routes use resource paths and HTTP methods for reads and writes", () =
     "PATCH /:conversationId/messages/:messageId",
     "DELETE /:conversationId/messages/:messageId",
     "PUT /:conversationId/read-receipt",
+    "GET /:conversationId/preferences",
+    "POST /:conversationId/preferences",
   ]);
 });
 

@@ -5,6 +5,7 @@ const { userRoom, parseUserId } = require("../utils/chatUtils"); //[cite: 6]
 const redisConnection = require("./redisConnection");
 const metrics = require("./metrics");
 const { defaultPushNotifier } = require("./pushNotificationService");
+const friendshipService = require("./friendshipService");
 
 const CHAT_EVENTS_TOPIC = "chat.events";
 const OUTBOX_BATCH_SIZE = 25;
@@ -28,6 +29,7 @@ function createChatEventPipeline({
     .filter(Boolean),
   groupId = process.env.KAFKA_CONSUMER_GROUP || "chat-notifications-v1",
   pushNotifier = defaultPushNotifier,
+  canDeliverToPeer = friendshipService.isFriend,
 } = {}) {
   if (!db || !io) {
     throw new Error("Chat event pipeline requires database and Socket.IO.");
@@ -294,7 +296,12 @@ function createChatEventPipeline({
       senderName: plainMessage.Sender?.userName,
       eventId: event.eventId,
     };
-    const targetUserIds = new Set([senderId, ...recipientUserIds]);
+    const allowedRecipients = [];
+    for (const userId of recipientUserIds) {
+      if (userId !== senderId && (await canDeliverToPeer(senderId, userId)))
+        allowedRecipients.push(userId);
+    }
+    const targetUserIds = new Set([senderId, ...allowedRecipients]);
     for (const userId of targetUserIds) {
       io.to(userRoom(userId)).emit(
         event.eventType === OUTBOX_EVENT_TYPES.CHAT_MESSAGE_CHANGED
@@ -307,10 +314,9 @@ function createChatEventPipeline({
       event.eventType === OUTBOX_EVENT_TYPES.CHAT_MESSAGE_CREATED &&
       !plainMessage.deletedAt
     ) {
-      for (const userId of recipientUserIds) {
-        if (userId === senderId) continue;
+      for (const userId of allowedRecipients) {
         try {
-          await pushNotifier.notifyUser(userId);
+          await pushNotifier.notifyUser(userId, conversationId);
         } catch (error) {
           logger.warn(
             { code: errorCode(error) },

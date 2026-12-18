@@ -2,6 +2,8 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { Op } = require("sequelize");
 const db = require("../models");
+db.UserBlock.findOne = async () => null;
+db.ConversationPreference.update = async () => [0];
 const auditLogService = require("../services/auditLogService");
 const cacheService = require("../services/cacheService");
 const messageService = require("../services/messageService");
@@ -15,9 +17,10 @@ test("file-only messages attach owned pending files in the message transaction",
   const attachmentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const transaction = { id: "attachment-transaction" };
   const updates = [];
+  const archiveUpdates = [];
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback(transaction),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)(transaction),
     ),
     replace(db.ConversationParticipant, "findAll", async () => [
       { userId: 7 },
@@ -26,6 +29,10 @@ test("file-only messages attach owned pending files in the message transaction",
     replace(db.MessageAttachment, "findAll", async () => [{ attachmentId }]),
     replace(db.MessageAttachment, "update", async (values, options) => {
       updates.push({ values, options });
+      return [1];
+    }),
+    replace(db.ConversationPreference, "update", async (values, options) => {
+      archiveUpdates.push({ values, options });
       return [1];
     }),
     replace(db.Message, "create", async (values, options) => {
@@ -51,6 +58,13 @@ test("file-only messages attach owned pending files in the message transaction",
     assert.equal(updates.length, 1);
     assert.equal(updates[0].values.MessageId, 77);
     assert.equal(updates[0].options.transaction, transaction);
+    assert.deepEqual(archiveUpdates[0].values, { archived: false });
+    assert.deepEqual(archiveUpdates[0].options.where, {
+      userId: 9,
+      conversationId: 8,
+      archived: true,
+    });
+    assert.equal(archiveUpdates[0].options.transaction, transaction);
   } finally {
     restores.reverse().forEach((restore) => restore());
   }
@@ -317,8 +331,8 @@ test("after cursor rejects nonparticipants", async () => {
 
 test("direct conversation writes commit before invalidating latest and legacy pages", async () => {
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback({ id: "transaction" }),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)({ id: "transaction" }),
     ),
   ];
   const invalidatedKeys = [];
@@ -369,8 +383,8 @@ test("direct conversation writes commit before invalidating latest and legacy pa
   );
 
   const originalTransaction = db.sequelize.transaction;
-  db.sequelize.transaction = async (callback) => {
-    const value = await callback({ id: "transaction" });
+  db.sequelize.transaction = async (...args) => {
+    const value = await args.at(-1)({ id: "transaction" });
     transactionCommitted = true;
     return value;
   };
@@ -395,9 +409,9 @@ test("direct conversation writes commit before invalidating latest and legacy pa
 
 test("message creation fails atomically when its outbox event cannot be saved", async () => {
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) => {
+    replace(db.sequelize, "transaction", async (...args) => {
       try {
-        const result = await callback({ id: "transaction" });
+        const result = await args.at(-1)({ id: "transaction" });
         transactionCommitted = true;
         return result;
       } catch (error) {
@@ -435,8 +449,8 @@ test("message creation fails atomically when its outbox event cannot be saved", 
 
 test("conversation writes reject participants outside the direct-chat scope", async () => {
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback({ id: "transaction" }),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)({ id: "transaction" }),
     ),
     replace(db.ConversationParticipant, "findAll", async () => [
       { userId: 3 },

@@ -83,6 +83,21 @@ export async function removeFriendship(friendshipId) {
   return response.data.data;
 }
 
+export async function listBlockedUsers() {
+  const response = await api.get("/api/v1/blocks");
+  return response.data.data;
+}
+
+export async function blockUser(userId) {
+  const response = await api.post("/api/v1/blocks", { userId });
+  return response.data.data;
+}
+
+export async function unblockUser(userId) {
+  const response = await api.delete(`/api/v1/blocks/${userId}`);
+  return response.data.data;
+}
+
 export async function uploadAvatar(file) {
   const response = await api.put("/api/v1/users/me/avatar", file, {
     headers: { "Content-Type": file.type },
@@ -102,6 +117,14 @@ export async function getDirectConversation(otherUserId) {
     throw new Error("The direct conversation response is invalid.");
   }
   return { conversationId };
+}
+
+export async function setConversationPreference(conversationId, values) {
+  const response = await api.post(
+    `/api/v1/conversations/${conversationId}/preferences`,
+    values,
+  );
+  return response.data.data;
 }
 
 export async function getConversationMessages(

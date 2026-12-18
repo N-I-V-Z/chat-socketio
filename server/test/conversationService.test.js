@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const db = require("../models");
+db.UserBlock.findOne = async () => null;
 const conversationService = require("../services/conversationService");
 db.Friendship.findOne = async () => ({ friendshipId: 1, status: "accepted" });
 
@@ -24,8 +25,8 @@ test("direct conversation keys are canonical and support self conversations", ()
 
 test("get-or-create stores one direct conversation and unique participants", async () => {
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback({ id: "transaction" }),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)({ id: "transaction" }),
     ),
   ];
   const calls = { participants: [], conversation: null };
@@ -72,8 +73,8 @@ test("get-or-create stores one direct conversation and unique participants", asy
 
 test("get-or-create rejects missing users instead of creating orphan conversations", async () => {
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback({ id: "transaction" }),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)({ id: "transaction" }),
     ),
     replace(db.Conversation, "findOne", async () => null),
     replace(db.Users, "findAll", async () => [{ userId: 9 }]),
@@ -98,8 +99,8 @@ test("get-or-create rejects missing users instead of creating orphan conversatio
 
 test("self conversations add only one participant", async () => {
   const restores = [
-    replace(db.sequelize, "transaction", async (callback) =>
-      callback({ id: "transaction" }),
+    replace(db.sequelize, "transaction", async (...args) =>
+      args.at(-1)({ id: "transaction" }),
     ),
     replace(db.Conversation, "findOne", async () => null),
     replace(db.Users, "findAll", async ({ where }) => {
