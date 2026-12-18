@@ -41,3 +41,31 @@ test("unsending the only unread incoming message refreshes unread summary", () =
   });
   unmount();
 });
+
+test("an incoming message refreshes contact preferences so archived chat reappears", () => {
+  const listeners = new Map();
+  const socket = {
+    on: (event, listener) => listeners.set(event, listener),
+    off: jest.fn(),
+  };
+  const queryClient = { invalidateQueries: jest.fn(), setQueryData: jest.fn() };
+  const { unmount } = renderHook(() =>
+    useChatRealtimeMessages({
+      socket,
+      queryClient,
+      currentUserIdRef: { current: 7 },
+    }),
+  );
+  act(() =>
+    listeners.get("receiveMessage")({
+      senderId: 9,
+      receiverId: 7,
+      conversationId: 55,
+      messageId: 18,
+    }),
+  );
+  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
+    queryKey: ["chat-users", 7],
+  });
+  unmount();
+});

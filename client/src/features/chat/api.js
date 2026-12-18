@@ -119,6 +119,14 @@ export async function getDirectConversation(otherUserId) {
   return { conversationId };
 }
 
+export async function setConversationPreference(conversationId, values) {
+  const response = await api.post(
+    `/api/v1/conversations/${conversationId}/preferences`,
+    values,
+  );
+  return response.data.data;
+}
+
 export async function getConversationMessages(
   conversationId,
   beforeMessageId,
