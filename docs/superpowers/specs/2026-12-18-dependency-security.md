@@ -11,3 +11,4 @@ Prioritize this work before group chat. Baseline on 2026-12-18: 59 open GitHub D
 - Record residual advisories, affected execution path, and upgrade blocker. Do not dismiss GitHub alerts without evidence.
 - Run server tests, client tests, typecheck, production build and lockfile audits. Review UI smoke flows before requesting merge.
 - Work on a new branch. Commit server, client and audit documentation separately. Ask the user to test before push/PR.
+- Treat Create React App retirement as a follow-up security branch before group chat; do not force a broken `react-scripts` version to clear its build/dev advisories.
