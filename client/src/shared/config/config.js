@@ -1,5 +1,5 @@
 const config = {
-  API_ROOT: process.env.REACT_APP_API_ROOT || "http://localhost:5000",
+  API_ROOT: import.meta.env.VITE_API_ROOT || "http://localhost:5000",
 };
 
-module.exports = config;
+export default config;

@@ -23,7 +23,7 @@ function decodePublicKey(value) {
 async function registration() {
   ensurePushSupported();
   return navigator.serviceWorker.register(
-    `${process.env.PUBLIC_URL || ""}/push-sw.js`,
+    `${import.meta.env.BASE_URL || "/"}push-sw.js`,
   );
 }
 
@@ -31,7 +31,7 @@ export async function currentBrowserSubscription() {
   if (typeof window === "undefined" || !("serviceWorker" in navigator))
     return null;
   const existingRegistration = await navigator.serviceWorker.getRegistration?.(
-    `${process.env.PUBLIC_URL || ""}/`,
+    import.meta.env.BASE_URL || "/",
   );
   return existingRegistration?.pushManager.getSubscription() || null;
 }
