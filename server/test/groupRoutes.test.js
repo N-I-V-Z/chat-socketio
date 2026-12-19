@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const requireAccessToken = require("../middleware/requireAccessToken");
 const requireTrustedOrigin = require("../middleware/requireTrustedOrigin");
+const apiRateLimiter = require("../middleware/apiRateLimiter");
 const router = require("../routes/groupRouter");
 const initRouters = require("../routes");
 
@@ -20,7 +21,9 @@ test("group routes are mounted under the versioned API path", () => {
 });
 
 test("group reads require authentication and every mutation validates origin", () => {
-  const auth = router.stack.find((layer) => !layer.route);
+  const auth = router.stack.find(
+    (layer) => !layer.route && layer.handle === requireAccessToken,
+  );
   assert.ok(auth);
   assert.equal(auth.handle, requireAccessToken);
 
@@ -79,4 +82,8 @@ test("group message routes expose scoped history, search, send and read receipts
       routes.some((route) => route.path === path && route.methods[method]),
     );
   }
+});
+
+test("group router uses the shared API rate limiter", () => {
+  assert.ok(router.stack.some(({ handle }) => handle === apiRateLimiter));
 });

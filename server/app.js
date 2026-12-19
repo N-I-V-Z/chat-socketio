@@ -9,6 +9,7 @@ const { failure } = require("./utils/apiResponse");
 const metrics = require("./services/metrics");
 const logger = require("./services/logger");
 const writeRateLimiter = require("./middleware/writeRateLimiter");
+const apiWriteRateLimiter = require("./middleware/apiWriteRateLimiter");
 const requireTrustedOrigin = require("./middleware/requireTrustedOrigin");
 
 function createApp({ io, readiness } = {}) {
@@ -70,6 +71,7 @@ function createApp({ io, readiness } = {}) {
       .status(ready ? 200 : 503)
       .json({ status: ready ? "ready" : "unavailable" });
   });
+  app.use("/api/v1", apiWriteRateLimiter);
   app.use("/api/v1", writeRateLimiter);
   app.use("/api/v1", (req, res, next) => {
     if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return next();

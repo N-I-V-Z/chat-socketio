@@ -3,7 +3,9 @@ const requireAccessToken = require("../middleware/requireAccessToken");
 const router = require("express").Router();
 const express = require("express");
 const requireTrustedOrigin = require("../middleware/requireTrustedOrigin");
+const apiRateLimiter = require("../middleware/apiRateLimiter");
 
+router.use(apiRateLimiter);
 router.use(requireAccessToken);
 
 router.get("/", userController.listUsers);

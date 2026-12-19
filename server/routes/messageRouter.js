@@ -3,7 +3,9 @@ const requireAccessToken = require("../middleware/requireAccessToken");
 const router = require("express").Router();
 const validate = require("../middleware/validateRequest");
 const schema = require("../validation/chat");
+const apiRateLimiter = require("../middleware/apiRateLimiter");
 
+router.use(apiRateLimiter);
 router.use(requireAccessToken);
 
 router.get("/", messageController.listMessages);

@@ -3,6 +3,7 @@ const { z } = require("zod");
 const controller = require("../controller/groupController");
 const requireAccessToken = require("../middleware/requireAccessToken");
 const requireTrustedOrigin = require("../middleware/requireTrustedOrigin");
+const apiRateLimiter = require("../middleware/apiRateLimiter");
 const validate = require("../middleware/validateRequest");
 const chatSchema = require("../validation/chat");
 const messageController = require("../controller/groupMessageController");
@@ -22,6 +23,7 @@ const createBody = {
     .strict(),
 };
 
+router.use(apiRateLimiter);
 router.use(requireAccessToken);
 const groupMessageParams = { params: z.object({ groupId: id }) };
 router.get(
