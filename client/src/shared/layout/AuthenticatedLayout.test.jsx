@@ -14,21 +14,21 @@ import {
   unsubscribeAfterLogout,
 } from "../notifications/pushClient";
 
-jest.mock("../notifications/NotificationBell", () => () => null);
-jest.mock("../notifications/pushClient", () => ({
-  pushEndpointForLogout: jest.fn(),
-  unsubscribeAfterLogout: jest.fn(),
+vi.mock("../notifications/NotificationBell", () => ({ default: () => null }));
+vi.mock("../notifications/pushClient", () => ({
+  pushEndpointForLogout: vi.fn(),
+  unsubscribeAfterLogout: vi.fn(),
 }));
 
-jest.mock("../api/client", () => ({
+vi.mock("../api/client", () => ({
   __esModule: true,
   default: {
-    post: jest.fn(),
+    post: vi.fn(),
   },
-  clearAccessToken: jest.fn(),
+  clearAccessToken: vi.fn(),
 }));
 
-jest.mock("../ui/Dialog", () => {
+vi.mock("../ui/Dialog", () => {
   const Dialog = ({ open, title, description, children, footer }) =>
     open ? (
       <div role="dialog" aria-label={title}>
@@ -108,7 +108,7 @@ test("revokes the refresh token and clears the authenticated session on logout",
     userName: "nivz",
     role: "user",
   });
-  const clearQueryCache = jest.spyOn(queryClient, "clear");
+  const clearQueryCache = vi.spyOn(queryClient, "clear");
 
   fireEvent.click(screen.getAllByRole("button", { name: "Đăng xuất" })[0]);
   const dialog = screen.getByRole("dialog", {
@@ -127,9 +127,7 @@ test("revokes the refresh token and clears the authenticated session on logout",
 });
 
 test("keeps the session active when refresh-token revocation fails", async () => {
-  const consoleError = jest
-    .spyOn(console, "error")
-    .mockImplementation(() => {});
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   api.post.mockRejectedValue(new Error("network error"));
   const { store } = renderLayout({
     userId: 7,

@@ -3,12 +3,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import MessageList from "./MessageList";
 
-jest.mock("../../../shared/ui/Dialog", () => ({
+vi.mock("../../../shared/ui/Dialog", () => ({
   __esModule: true,
   default: () => null,
 }));
 
-jest.mock("framer-motion", () => {
+vi.mock("framer-motion", () => {
   const React = require("react");
   return {
     motion: {
@@ -44,16 +44,16 @@ const messageListProps = {
   isFetchingPreviousPage: false,
   isFetchPreviousPageError: false,
   isMessagesPending: false,
-  loadOlderMessages: jest.fn(),
+  loadOlderMessages: vi.fn(),
   messageGroups,
   messageListRef: React.createRef(),
-  onScroll: jest.fn(),
+  onScroll: vi.fn(),
   selectedUserName: "member",
   latestSeenMessageId: null,
 };
 
 test("keeps history rendering isolated from draft-only state updates", () => {
-  const onRender = jest.fn();
+  const onRender = vi.fn();
 
   function Harness() {
     const [draft, setDraft] = useState("");

@@ -1,17 +1,17 @@
 import api from "../../shared/api/client";
 import { uploadConversationAttachment } from "./api";
 
-jest.mock("../../shared/api/client", () => ({
+vi.mock("../../shared/api/client", () => ({
   __esModule: true,
   default: {
-    post: jest.fn(),
-    put: jest.fn(),
-    get: jest.fn(),
-    delete: jest.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    get: vi.fn(),
+    delete: vi.fn(),
   },
 }));
 
-afterEach(() => jest.clearAllMocks());
+afterEach(() => vi.clearAllMocks());
 
 test("uploads chunks in order, then waits for a ready attachment", async () => {
   const file = new File([new Uint8Array(6)], "a.pdf", {

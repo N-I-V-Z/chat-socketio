@@ -4,15 +4,15 @@ test("shrinks a large avatar before upload when WebP is smaller", async () => {
   const originalCreateImageBitmap = global.createImageBitmap;
   const originalGetContext = HTMLCanvasElement.prototype.getContext;
   const originalToBlob = HTMLCanvasElement.prototype.toBlob;
-  const close = jest.fn();
-  const drawImage = jest.fn();
-  global.createImageBitmap = jest.fn(async () => ({
+  const close = vi.fn();
+  const drawImage = vi.fn();
+  global.createImageBitmap = vi.fn(async () => ({
     width: 1200,
     height: 600,
     close,
   }));
-  HTMLCanvasElement.prototype.getContext = jest.fn(() => ({ drawImage }));
-  HTMLCanvasElement.prototype.toBlob = jest.fn((callback) => {
+  HTMLCanvasElement.prototype.getContext = vi.fn(() => ({ drawImage }));
+  HTMLCanvasElement.prototype.toBlob = vi.fn((callback) => {
     callback(new Blob(["small"], { type: "image/webp" }));
   });
 

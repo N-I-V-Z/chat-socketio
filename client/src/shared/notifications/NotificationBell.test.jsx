@@ -18,11 +18,11 @@ import {
   markFriendNotificationsRead,
 } from "../../features/chat/api";
 
-jest.mock("../../features/chat/api", () => ({
-  getUnreadSummary: jest.fn(),
-  getNotificationPage: jest.fn(),
-  getUnreadFriendCount: jest.fn(),
-  markFriendNotificationsRead: jest.fn(),
+vi.mock("../../features/chat/api", () => ({
+  getUnreadSummary: vi.fn(),
+  getNotificationPage: vi.fn(),
+  getUnreadFriendCount: vi.fn(),
+  markFriendNotificationsRead: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -225,7 +225,7 @@ test("accepted invitation notification opens the new friend's chat", async () =>
   expect(screen.getByTestId("location").textContent).toBe("?userId=10");
 });
 
-afterEach(() => jest.clearAllMocks());
+afterEach(() => vi.clearAllMocks());
 
 test("bell shows aggregate unread count and grouped conversations", async () => {
   const queryClient = new QueryClient({
@@ -293,14 +293,17 @@ test("notification panel escapes the sidebar stacking layer", async () => {
 
 test("scrolling loads older notification history and keeps read messages", async () => {
   getUnreadSummary.mockResolvedValue([]);
-  const observe = jest.fn();
-  const disconnect = jest.fn();
+  const observe = vi.fn();
+  const disconnect = vi.fn();
   let onIntersection;
   const originalObserver = global.IntersectionObserver;
-  global.IntersectionObserver = jest.fn((callback) => {
-    onIntersection = callback;
-    return { observe, disconnect };
-  });
+  global.IntersectionObserver = class {
+    constructor(callback) {
+      onIntersection = callback;
+    }
+    observe = observe;
+    disconnect = disconnect;
+  };
   getNotificationPage.mockImplementation(async ({ pageParam }) =>
     pageParam
       ? {

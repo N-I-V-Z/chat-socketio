@@ -1,21 +1,21 @@
 import { act, renderHook } from "@testing-library/react";
 import useChatRealtimeMessages from "./useChatRealtimeMessages";
 
-jest.mock("../utils/chatQueryCache", () => ({
-  appendSocketMessage: jest.fn(),
-  applyConversationRead: jest.fn(),
-  applyMessageChange: jest.fn(),
+vi.mock("../utils/chatQueryCache", () => ({
+  appendSocketMessage: vi.fn(),
+  applyConversationRead: vi.fn(),
+  applyMessageChange: vi.fn(),
 }));
 
 test("unsending the only unread incoming message refreshes unread summary", () => {
   const listeners = new Map();
   const socket = {
-    on: jest.fn((event, listener) => listeners.set(event, listener)),
-    off: jest.fn((event) => listeners.delete(event)),
+    on: vi.fn((event, listener) => listeners.set(event, listener)),
+    off: vi.fn((event) => listeners.delete(event)),
   };
   const queryClient = {
-    invalidateQueries: jest.fn(),
-    setQueryData: jest.fn(),
+    invalidateQueries: vi.fn(),
+    setQueryData: vi.fn(),
   };
   const { unmount } = renderHook(() =>
     useChatRealtimeMessages({
@@ -46,9 +46,9 @@ test("an incoming message refreshes contact preferences so archived chat reappea
   const listeners = new Map();
   const socket = {
     on: (event, listener) => listeners.set(event, listener),
-    off: jest.fn(),
+    off: vi.fn(),
   };
-  const queryClient = { invalidateQueries: jest.fn(), setQueryData: jest.fn() };
+  const queryClient = { invalidateQueries: vi.fn(), setQueryData: vi.fn() };
   const { unmount } = renderHook(() =>
     useChatRealtimeMessages({
       socket,

@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import CallDialogs from "./CallDialogs";
 
-jest.mock("../../../shared/ui/Dialog", () => ({
+vi.mock("../../../shared/ui/Dialog", () => ({
   __esModule: true,
   default: ({ open, title, className, children, footer }) =>
     open ? (
@@ -16,15 +16,15 @@ jest.mock("../../../shared/ui/Dialog", () => ({
 
 test("uses a large remote stage and expands the same local video element", () => {
   const props = {
-    acceptIncomingCall: jest.fn(),
+    acceptIncomingCall: vi.fn(),
     callHasVideo: true,
     calling: false,
-    handleCallCancel: jest.fn(),
-    handleCallingCancel: jest.fn(),
+    handleCallCancel: vi.fn(),
+    handleCallingCancel: vi.fn(),
     incomingCall: null,
     isCallModalVisible: true,
     localVideoRef: React.createRef(),
-    rejectIncomingCall: jest.fn(),
+    rejectIncomingCall: vi.fn(),
     remoteAudioRef: React.createRef(),
     remoteVideoRef: React.createRef(),
     selectedUserName: "Lan",

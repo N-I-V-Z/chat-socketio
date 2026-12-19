@@ -9,57 +9,51 @@ import rootReducer from "./features/auth/store/reduces/rootReducer";
 import { ToastProvider } from "./shared/ui/ToastProvider";
 import App from "./App";
 
-jest.mock("./shared/api/client", () => ({
+vi.mock("./shared/api/client", () => ({
   __esModule: true,
   default: {
-    post: jest.fn(),
+    post: vi.fn(),
   },
-  clearAccessToken: jest.fn(),
-  refreshAccessToken: jest.fn(),
+  clearAccessToken: vi.fn(),
+  refreshAccessToken: vi.fn(),
 }));
 
-jest.mock("./features/auth/Login", () => {
-  const React = jest.requireActual("react");
+vi.mock("./features/auth/Login", () => {
   return {
     __esModule: true,
     default: () => React.createElement("p", null, "Login screen"),
   };
 });
 
-jest.mock("./features/auth/Register", () => {
-  const React = jest.requireActual("react");
+vi.mock("./features/auth/Register", () => {
   return {
     __esModule: true,
     default: () => React.createElement("p", null, "Register screen"),
   };
 });
 
-jest.mock("./features/chat/Chat", () => {
-  const React = jest.requireActual("react");
+vi.mock("./features/chat/Chat", () => {
   return {
     __esModule: true,
     default: () => React.createElement("p", null, "Chat screen"),
   };
 });
 
-jest.mock("./features/settings/SettingsPage", () => {
-  const React = jest.requireActual("react");
+vi.mock("./features/settings/SettingsPage", () => {
   return {
     __esModule: true,
     default: () => React.createElement("p", null, "Settings screen"),
   };
 });
 
-jest.mock("./features/admin/AdminDashboard", () => {
-  const React = jest.requireActual("react");
+vi.mock("./features/admin/AdminDashboard", () => {
   return {
     __esModule: true,
     default: () => React.createElement("p", null, "Admin screen"),
   };
 });
 
-jest.mock("./shared/ui/Dialog", () => {
-  const React = jest.requireActual("react");
+vi.mock("./shared/ui/Dialog", () => {
   return {
     __esModule: true,
     default: () => React.createElement(React.Fragment),
