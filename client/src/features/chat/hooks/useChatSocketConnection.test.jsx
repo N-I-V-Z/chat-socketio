@@ -2,27 +2,27 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import useChatSocketConnection from "./useChatSocketConnection";
 import { syncCachedConversations } from "./syncCachedConversations";
 
-jest.mock("react-redux", () => {
-  const dispatch = jest.fn();
+vi.mock("react-redux", () => {
+  const dispatch = vi.fn();
   return { useDispatch: () => dispatch };
 });
-jest.mock("react-router-dom", () => {
-  const navigate = jest.fn();
+vi.mock("react-router-dom", () => {
+  const navigate = vi.fn();
   return { useNavigate: () => navigate };
 });
-jest.mock("./syncCachedConversations", () => ({
-  syncCachedConversations: jest.fn(),
-  cachedMessageCursors: jest.fn(() => new Map([[8, 10]])),
+vi.mock("./syncCachedConversations", () => ({
+  syncCachedConversations: vi.fn(),
+  cachedMessageCursors: vi.fn(() => new Map([[8, 10]])),
 }));
 
 function socket() {
   const listeners = new Map();
   return {
     connected: false,
-    on: jest.fn((event, callback) => listeners.set(event, callback)),
-    off: jest.fn((event) => listeners.delete(event)),
-    connect: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn((event, callback) => listeners.set(event, callback)),
+    off: vi.fn((event) => listeners.delete(event)),
+    connect: vi.fn(),
+    disconnect: vi.fn(),
     fire(event, ...args) {
       listeners.get(event)?.(...args);
     },
@@ -32,11 +32,11 @@ function socket() {
 test("syncs only after reconnect and aborts pending work on disconnect", async () => {
   const chatSocket = socket();
   const queryClient = {
-    invalidateQueries: jest.fn(),
-    setQueryData: jest.fn(),
-    removeQueries: jest.fn(),
+    invalidateQueries: vi.fn(),
+    setQueryData: vi.fn(),
+    removeQueries: vi.fn(),
   };
-  const toast = jest.fn();
+  const toast = vi.fn();
   syncCachedConversations.mockImplementation(() => new Promise(() => {}));
   const { unmount } = renderHook(() =>
     useChatSocketConnection({

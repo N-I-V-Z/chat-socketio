@@ -2,9 +2,9 @@ import { QueryClient } from "@tanstack/react-query";
 import { getConversationMessages, getConversationMessagesAfter } from "../api";
 import { syncCachedConversations } from "./syncCachedConversations";
 
-jest.mock("../api", () => ({
-  getConversationMessagesAfter: jest.fn(),
-  getConversationMessages: jest.fn(),
+vi.mock("../api", () => ({
+  getConversationMessagesAfter: vi.fn(),
+  getConversationMessages: vi.fn(),
 }));
 
 function clientWith(items) {
@@ -60,7 +60,7 @@ test("recovers 35 messages over two pages without duplicating a socket message",
 
 test("empty conversation refetches the latest page", async () => {
   const client = clientWith([]);
-  const reset = jest.spyOn(client, "resetQueries").mockResolvedValue();
+  const reset = vi.spyOn(client, "resetQueries").mockResolvedValue();
   await syncCachedConversations(client, new AbortController().signal);
   expect(reset).toHaveBeenCalledWith({
     queryKey: ["conversation", 8],
@@ -71,7 +71,7 @@ test("empty conversation refetches the latest page", async () => {
 
 test("over 300 missed messages resets the conversation to a contiguous latest page", async () => {
   const client = clientWith([{ MessageId: 1 }]);
-  const reset = jest.spyOn(client, "resetQueries").mockResolvedValue();
+  const reset = vi.spyOn(client, "resetQueries").mockResolvedValue();
   getConversationMessagesAfter.mockImplementation(async (_, cursor) => ({
     items: Array.from({ length: 30 }, (_, i) => ({
       MessageId: cursor + i + 1,
@@ -163,7 +163,7 @@ test("refreshes cached edits made while the socket was offline", async () => {
 
 test("resets stale history after an interrupted recovery", async () => {
   const client = clientWith([{ MessageId: 10 }]);
-  const reset = jest.spyOn(client, "resetQueries").mockResolvedValue();
+  const reset = vi.spyOn(client, "resetQueries").mockResolvedValue();
   await syncCachedConversations(client, new AbortController().signal, {
     resetOnReconnect: true,
   });

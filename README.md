@@ -40,13 +40,14 @@ A real-time chat application built with React.js, Node.js, and Socket.IO, featur
    For a production client image, create `client/.env.production` with the API URL reachable by the user's browser:
 
    ```dotenv
-   REACT_APP_API_ROOT=https://api.example.com
+   VITE_API_ROOT=https://api.example.com
    ```
 
-   The production API URL is embedded into the static client bundle when you build the image directly without a `REACT_APP_API_ROOT` build argument:
+   The production API URL is embedded into the static client bundle when you build the image directly with a `VITE_API_ROOT` build argument:
 
    ```bash
-   docker build -t nivz0911/chat-socketio-client:latest ./client
+   docker build --build-arg VITE_API_ROOT=https://api.example.com \
+     -t nivz0911/chat-socketio-client:latest ./client
    ```
 
    The file is ignored by Git so each deployment can build with its own API URL. A VPS Compose service that uses this prebuilt image does not need a client API environment variable. Set the root `.env` variable `CLIENT_URL` to the frontend's public origin for server CORS.
@@ -149,7 +150,7 @@ The client uses TanStack Query to cache chat and admin responses in browser memo
 
 The React client is organized by product feature under `client/src/features`: `auth` owns sign-in, registration, and the auth store; `chat` owns conversations, messaging, read receipts, and call media; `admin` owns user and audit views. Shared HTTP configuration, query keys, layout, and reusable controls live under `client/src/shared`. Keep server payload conversion in feature API or view-model modules rather than presentational components. The visual rules and semantic tokens are documented in `client/DESIGN.md`.
 
-Run `npm --prefix client test -- --watchAll=false` and `npm --prefix client run build` after client changes. The root pre-commit hook runs the full server/client validation gate.
+Run `npm --prefix client test` and `npm --prefix client run build` after client changes. The root pre-commit hook runs the full server/client validation gate.
 
 The infrastructure can be started with Docker while running the client and server directly. Put `DB_HOST=localhost`, `DB_PORT=1433`, `DB_USER=sa`, `DB_PASSWORD`, `DB_NAME=ChatDb`, `KAFKA_BROKERS=localhost:29092`, and a random `JWT_ACCESS_SECRET` of at least 32 bytes in the root `.env` file. For local HTTP, use `COOKIE_SECURE=false`. Start the database, Redis, and Kafka with `docker compose up -d db redis kafka`, then run:
 

@@ -29,7 +29,7 @@ jobs:
           API_ROOT: ${{ secrets.REACT_APP_API_ROOT }}
         run: |
           set -euo pipefail
-          docker build --pull --build-arg REACT_APP_API_ROOT="$API_ROOT" \
+          docker build --pull --build-arg VITE_API_ROOT="$API_ROOT" \
             -t "nivz0911/chat-socketio-client:$IMAGE_TAG" ./client
           docker push "nivz0911/chat-socketio-client:$IMAGE_TAG"
           docker build --pull -t "nivz0911/chat-socketio-server:$IMAGE_TAG" ./server

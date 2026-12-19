@@ -6,8 +6,8 @@ import {
 function cache(data) {
   const client = {
     data,
-    getQueryData: jest.fn(() => client.data),
-    setQueryData: jest.fn((_, next) => {
+    getQueryData: vi.fn(() => client.data),
+    setQueryData: vi.fn((_, next) => {
       client.data = next;
     }),
   };

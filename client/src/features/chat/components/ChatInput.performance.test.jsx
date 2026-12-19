@@ -4,9 +4,9 @@ import "@testing-library/jest-dom";
 import ChatInput from "./ChatInput";
 
 test("keeps draft keystrokes inside the composer", () => {
-  const parentRender = jest.fn();
+  const parentRender = vi.fn();
   const draftsRef = { current: {} };
-  const onSendMessage = jest.fn(() => true);
+  const onSendMessage = vi.fn(() => true);
 
   function Harness() {
     parentRender();

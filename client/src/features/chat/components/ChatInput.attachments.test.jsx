@@ -3,7 +3,7 @@ import "@testing-library/jest-dom";
 import ChatInput from "./ChatInput";
 
 test("allows sending a file without text after upload is ready", () => {
-  const onSendMessage = jest.fn(() => true);
+  const onSendMessage = vi.fn(() => true);
   render(
     <ChatInput
       canSend
@@ -20,9 +20,9 @@ test("allows sending a file without text after upload is ready", () => {
           attachmentId: "attachment-1",
         },
       ]}
-      onChooseFiles={jest.fn()}
-      onRemoveFile={jest.fn()}
-      onRetryFile={jest.fn()}
+      onChooseFiles={vi.fn()}
+      onRemoveFile={vi.fn()}
+      onRetryFile={vi.fn()}
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));

@@ -15,16 +15,16 @@ import {
   pushStatus,
 } from "../../shared/notifications/pushClient";
 
-jest.mock("../../shared/notifications/pushClient", () => ({
-  pushStatus: jest.fn(),
-  enablePushNotifications: jest.fn(),
-  disablePushNotifications: jest.fn(),
+vi.mock("../../shared/notifications/pushClient", () => ({
+  pushStatus: vi.fn(),
+  enablePushNotifications: vi.fn(),
+  disablePushNotifications: vi.fn(),
 }));
-jest.mock("../chat/api", () => ({
-  getFriendCode: jest.fn(),
-  updateFriendCode: jest.fn(),
-  listBlockedUsers: jest.fn(),
-  unblockUser: jest.fn(),
+vi.mock("../chat/api", () => ({
+  getFriendCode: vi.fn(),
+  updateFriendCode: vi.fn(),
+  listBlockedUsers: vi.fn(),
+  unblockUser: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -53,7 +53,7 @@ test("settings lists blocked users and unblocking does not recreate a contact", 
   await waitFor(() => expect(screen.queryByText("An")).not.toBeInTheDocument());
 });
 
-afterEach(() => jest.clearAllMocks());
+afterEach(() => vi.clearAllMocks());
 
 test("settings page enables and disables web push for this device", async () => {
   render(

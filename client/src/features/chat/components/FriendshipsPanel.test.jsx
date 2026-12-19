@@ -13,7 +13,7 @@ import {
   sendFriendInvitation,
 } from "../api";
 
-jest.mock("../../../shared/ui/Dialog", () => ({
+vi.mock("../../../shared/ui/Dialog", () => ({
   __esModule: true,
   default: ({ open, title, description, footer }) =>
     open ? (
@@ -24,13 +24,13 @@ jest.mock("../../../shared/ui/Dialog", () => ({
     ) : null,
 }));
 
-jest.mock("../api", () => ({
-  blockUser: jest.fn(),
-  actOnFriendInvitation: jest.fn(),
-  listFriendInvitations: jest.fn(),
-  lookupFriend: jest.fn(),
-  removeFriendship: jest.fn(),
-  sendFriendInvitation: jest.fn(),
+vi.mock("../api", () => ({
+  blockUser: vi.fn(),
+  actOnFriendInvitation: vi.fn(),
+  listFriendInvitations: vi.fn(),
+  lookupFriend: vi.fn(),
+  removeFriendship: vi.fn(),
+  sendFriendInvitation: vi.fn(),
 }));
 
 function show(mode) {
@@ -48,7 +48,7 @@ function show(mode) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   lookupFriend.mockResolvedValue({
     userId: 9,
     userName: "An",

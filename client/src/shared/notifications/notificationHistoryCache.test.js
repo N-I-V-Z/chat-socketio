@@ -28,7 +28,7 @@ test("new events refresh only the first page without dropping or skipping loaded
     pages: [oldFirst, oldSecond],
     pageParams: [null, 71],
   });
-  const fetchFirst = jest.fn(async () =>
+  const fetchFirst = vi.fn(async () =>
     page(
       Array.from({ length: 30 }, (_, index) => 101 - index),
       72,

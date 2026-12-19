@@ -5,9 +5,9 @@ import {
   pushStatus,
 } from "./pushClient";
 
-jest.mock("../api/client", () => ({
+vi.mock("../api/client", () => ({
   __esModule: true,
-  default: { get: jest.fn(), post: jest.fn(), delete: jest.fn() },
+  default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
 }));
 
 const subscription = {
@@ -16,20 +16,20 @@ const subscription = {
     endpoint: "https://fcm.googleapis.com/fcm/send/device",
     keys: { p256dh: "key", auth: "secret" },
   }),
-  unsubscribe: jest.fn(async () => true),
+  unsubscribe: vi.fn(async () => true),
 };
 
 beforeEach(() => {
   const registration = {
     pushManager: {
-      getSubscription: jest.fn(async () => null),
-      subscribe: jest.fn(async () => subscription),
+      getSubscription: vi.fn(async () => null),
+      subscribe: vi.fn(async () => subscription),
     },
   };
   Object.defineProperty(navigator, "serviceWorker", {
     configurable: true,
     value: {
-      register: jest.fn(async () => registration),
+      register: vi.fn(async () => registration),
       ready: Promise.resolve(registration),
     },
   });
@@ -41,7 +41,7 @@ beforeEach(() => {
     configurable: true,
     value: {
       permission: "default",
-      requestPermission: jest.fn(async () => "granted"),
+      requestPermission: vi.fn(async () => "granted"),
     },
   });
   api.get.mockResolvedValue({
@@ -58,7 +58,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 test("enable is opt-in and registers the browser subscription with the server", async () => {
@@ -92,7 +92,7 @@ test("status reports unsupported browsers instead of offering permission", async
 test("status sends the endpoint in a protected request body", async () => {
   const registration = await navigator.serviceWorker.register();
   registration.pushManager.getSubscription.mockResolvedValue(subscription);
-  navigator.serviceWorker.getRegistration = jest.fn(async () => registration);
+  navigator.serviceWorker.getRegistration = vi.fn(async () => registration);
   api.post.mockResolvedValue({ data: { data: { enabled: true } } });
   await pushStatus();
   expect(api.post).toHaveBeenCalledWith("/api/v1/push-subscriptions/current", {

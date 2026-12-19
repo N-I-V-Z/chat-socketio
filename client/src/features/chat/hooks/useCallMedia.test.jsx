@@ -2,21 +2,23 @@ import { act, renderHook } from "@testing-library/react";
 import useCallMedia from "./useCallMedia";
 
 test("uses call-scoped ICE servers and explains a failed connection", async () => {
-  const track = { stop: jest.fn() };
+  const track = { stop: vi.fn() };
   const stream = { getTracks: () => [track] };
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,
-    value: { getUserMedia: jest.fn().mockResolvedValue(stream) },
+    value: { getUserMedia: vi.fn().mockResolvedValue(stream) },
   });
   const connection = {
-    addTrack: jest.fn(),
-    close: jest.fn(),
+    addTrack: vi.fn(),
+    close: vi.fn(),
     signalingState: "stable",
     connectionState: "connecting",
   };
-  global.RTCPeerConnection = jest.fn(() => connection);
+  global.RTCPeerConnection = vi.fn(function () {
+    return connection;
+  });
   const socket = {
-    emit: jest.fn((event, _payload, ack) => {
+    emit: vi.fn((event, _payload, ack) => {
       if (event === "callIceServers")
         ack({
           ok: true,
@@ -33,14 +35,14 @@ test("uses call-scoped ICE servers and explains a failed connection", async () =
   };
   const callIdRef = { current: "call-1" };
   const receiverIdRef = { current: 9 };
-  const toast = jest.fn();
+  const toast = vi.fn();
   const props = {
     socket,
     callIdRef,
     receiverIdRef,
-    setCallHasVideo: jest.fn(),
-    setCalling: jest.fn(),
-    setIsCallModalVisible: jest.fn(),
+    setCallHasVideo: vi.fn(),
+    setCalling: vi.fn(),
+    setIsCallModalVisible: vi.fn(),
     toast,
   };
   const { result } = renderHook(() => useCallMedia(props));
@@ -76,21 +78,23 @@ test("uses call-scoped ICE servers and explains a failed connection", async () =
 });
 
 test("reports a connected call once and tolerates a brief network interruption", async () => {
-  jest.useFakeTimers();
-  const stream = { getTracks: () => [{ stop: jest.fn() }] };
+  vi.useFakeTimers();
+  const stream = { getTracks: () => [{ stop: vi.fn() }] };
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,
-    value: { getUserMedia: jest.fn().mockResolvedValue(stream) },
+    value: { getUserMedia: vi.fn().mockResolvedValue(stream) },
   });
   const connection = {
-    addTrack: jest.fn(),
-    close: jest.fn(),
+    addTrack: vi.fn(),
+    close: vi.fn(),
     signalingState: "stable",
     connectionState: "connecting",
   };
-  global.RTCPeerConnection = jest.fn(() => connection);
+  global.RTCPeerConnection = vi.fn(function () {
+    return connection;
+  });
   const socket = {
-    emit: jest.fn((event, _payload, ack) => {
+    emit: vi.fn((event, _payload, ack) => {
       if (event === "callIceServers")
         ack({ ok: true, iceServers: [{ urls: "stun:stun.example.com" }] });
     }),
@@ -99,10 +103,10 @@ test("reports a connected call once and tolerates a brief network interruption",
     socket,
     callIdRef: { current: "call-2" },
     receiverIdRef: { current: 9 },
-    setCallHasVideo: jest.fn(),
-    setCalling: jest.fn(),
-    setIsCallModalVisible: jest.fn(),
-    toast: jest.fn(),
+    setCallHasVideo: vi.fn(),
+    setCalling: vi.fn(),
+    setIsCallModalVisible: vi.fn(),
+    toast: vi.fn(),
   };
   try {
     const { result } = renderHook(() => useCallMedia(props));
@@ -115,7 +119,7 @@ test("reports a connected call once and tolerates a brief network interruption",
     act(() => connection.onconnectionstatechange());
     connection.connectionState = "connected";
     act(() => connection.onconnectionstatechange());
-    act(() => jest.advanceTimersByTime(10_000));
+    act(() => vi.advanceTimersByTime(10_000));
     expect(
       socket.emit.mock.calls.filter(
         ([event]) => event === "callConnectionOutcome",
@@ -129,6 +133,6 @@ test("reports a connected call once and tolerates a brief network interruption",
     result.current.closePeerConnection();
     result.current.stopLocalMedia();
   } finally {
-    jest.useRealTimers();
+    vi.useRealTimers();
   }
 });

@@ -7,22 +7,25 @@ import {
   discardConversationAttachment,
 } from "../api";
 
-jest.mock("../api", () => ({
-  uploadConversationAttachment: jest.fn(),
-  listConversationAttachmentUploads: jest.fn(),
-  getAttachmentUpload: jest.fn(),
-  cancelAttachmentUpload: jest.fn().mockResolvedValue(undefined),
+vi.mock("../api", () => ({
+  uploadConversationAttachment: vi.fn(),
+  listConversationAttachmentUploads: vi.fn(),
+  getAttachmentUpload: vi.fn(),
+  cancelAttachmentUpload: vi.fn().mockResolvedValue(undefined),
   attachmentContentType: (file) => file.type,
-  discardConversationAttachment: jest.fn().mockResolvedValue(undefined),
+  discardConversationAttachment: vi.fn().mockResolvedValue(undefined),
 }));
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   listConversationAttachmentUploads.mockResolvedValue([]);
   cancelAttachmentUpload.mockResolvedValue(undefined);
-  global.crypto = {
-    randomUUID: jest.fn().mockReturnValueOnce("one").mockReturnValueOnce("two"),
-  };
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: {
+      randomUUID: vi.fn().mockReturnValueOnce("one").mockReturnValueOnce("two"),
+    },
+  });
 });
 
 test("runs two selected files and completes both independently", async () => {
@@ -38,7 +41,7 @@ test("runs two selected files and completes both independently", async () => {
       receiverId: "2",
       conversationId: 3,
       currentUserId: 1,
-      toast: jest.fn(),
+      toast: vi.fn(),
     }),
   );
   await waitFor(() =>
@@ -53,22 +56,57 @@ test("runs two selected files and completes both independently", async () => {
   expect(uploadConversationAttachment).toHaveBeenCalledTimes(2);
   expect(result.current.attachmentsByPeer["2"]).toHaveLength(2);
   await act(async () => finish.get("b.png")({ attachmentId: 9 }));
-  expect(result.current.attachmentsByPeer["2"].map((item) => item.status)).toEqual(["uploading", "ready"]);
+  expect(
+    result.current.attachmentsByPeer["2"].map((item) => item.status),
+  ).toEqual(["uploading", "ready"]);
   await act(async () => finish.get("a.png")({ attachmentId: 8 }));
-  expect(result.current.attachmentsByPeer["2"].map((item) => item.attachmentId)).toEqual([8, 9]);
-  expect(result.current.attachmentsByPeer["2"].every((item) => item.status === "ready")).toBe(true);
+  expect(
+    result.current.attachmentsByPeer["2"].map((item) => item.attachmentId),
+  ).toEqual([8, 9]);
+  expect(
+    result.current.attachmentsByPeer["2"].every(
+      (item) => item.status === "ready",
+    ),
+  ).toBe(true);
 });
 
 test("does not restore a server job already represented in the local draft", async () => {
   let finishRestore;
-  listConversationAttachmentUploads.mockImplementation(() => new Promise((resolve) => { finishRestore = resolve; }));
-  uploadConversationAttachment.mockImplementation((_conversationId, _file, _progress, onId) => {
-    onId("existing");
-    return new Promise(() => {});
-  });
-  const { result } = renderHook(() => useChatUploads({ receiverId: "2", conversationId: 3, currentUserId: 1, toast: jest.fn() }));
-  act(() => result.current.chooseFiles([new File(["a"], "a.png", { type: "image/png" })]));
-  await act(async () => finishRestore([{ uploadId: "existing", originalName: "a.png", status: "ready", attachmentId: 8 }]));
+  listConversationAttachmentUploads.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishRestore = resolve;
+      }),
+  );
+  uploadConversationAttachment.mockImplementation(
+    (_conversationId, _file, _progress, onId) => {
+      onId("existing");
+      return new Promise(() => {});
+    },
+  );
+  const { result } = renderHook(() =>
+    useChatUploads({
+      receiverId: "2",
+      conversationId: 3,
+      currentUserId: 1,
+      toast: vi.fn(),
+    }),
+  );
+  act(() =>
+    result.current.chooseFiles([
+      new File(["a"], "a.png", { type: "image/png" }),
+    ]),
+  );
+  await act(async () =>
+    finishRestore([
+      {
+        uploadId: "existing",
+        originalName: "a.png",
+        status: "ready",
+        attachmentId: 8,
+      },
+    ]),
+  );
   expect(result.current.attachmentsByPeer["2"]).toHaveLength(1);
   expect(result.current.attachmentsByPeer["2"][0].uploadId).toBe("existing");
 });
@@ -88,7 +126,7 @@ test("cancels an in-flight upload before it can insert an attachment", async () 
       receiverId: "2",
       conversationId: 3,
       currentUserId: 1,
-      toast: jest.fn(),
+      toast: vi.fn(),
     }),
   );
   act(() =>
@@ -117,7 +155,7 @@ test("restores server jobs after mounting", async () => {
       receiverId: "2",
       conversationId: 3,
       currentUserId: 1,
-      toast: jest.fn(),
+      toast: vi.fn(),
     }),
   );
   await waitFor(() =>

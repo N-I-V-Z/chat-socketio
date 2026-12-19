@@ -31,10 +31,10 @@ function installMatchMediaMock() {
   });
 }
 
-jest.mock("../../shared/api/client", () => ({
+vi.mock("../../shared/api/client", () => ({
   __esModule: true,
   default: {
-    get: jest.fn(),
+    get: vi.fn(),
   },
 }));
 
@@ -107,7 +107,7 @@ beforeEach(() => {
 
 afterEach(() => {
   queryClient?.clear();
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 test("admin can view users and metadata-only audit events", async () => {

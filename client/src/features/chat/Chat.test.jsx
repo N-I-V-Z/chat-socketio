@@ -22,12 +22,12 @@ import { ToastProvider } from "../../shared/ui/ToastProvider";
 import Chat from "./Chat";
 import { attachmentContentType } from "./api";
 
-jest.mock("socket.io-client", () => ({
+vi.mock("socket.io-client", () => ({
   __esModule: true,
-  default: jest.fn(),
+  default: vi.fn(),
 }));
 
-jest.mock("../../shared/ui/Dialog", () => {
+vi.mock("../../shared/ui/Dialog", () => {
   const React = require("react");
   return {
     __esModule: true,
@@ -44,26 +44,26 @@ jest.mock("../../shared/ui/Dialog", () => {
   };
 });
 
-jest.mock("../../shared/api/client", () => ({
+vi.mock("../../shared/api/client", () => ({
   __esModule: true,
   default: {
-    post: jest.fn(),
-    get: jest.fn(),
-    put: jest.fn(),
-    patch: jest.fn(),
-    delete: jest.fn(),
+    post: vi.fn(),
+    get: vi.fn(),
+    put: vi.fn(),
+    patch: vi.fn(),
+    delete: vi.fn(),
   },
-  clearAccessToken: jest.fn(),
-  getAccessToken: jest.fn(),
-  refreshAccessToken: jest.fn(),
+  clearAccessToken: vi.fn(),
+  getAccessToken: vi.fn(),
+  refreshAccessToken: vi.fn(),
 }));
 
 const mockSocket = {
-  on: jest.fn(),
-  off: jest.fn(),
-  connect: jest.fn(),
-  disconnect: jest.fn(),
-  emit: jest.fn(),
+  on: vi.fn(),
+  off: vi.fn(),
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+  emit: vi.fn(),
 };
 
 let queryClient;
@@ -276,12 +276,12 @@ beforeEach(() => {
       },
     }),
   );
-  Element.prototype.scrollIntoView = jest.fn();
+  Element.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => {
   queryClient?.clear();
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 test("opens the contact selected from the notification bell", async () => {
@@ -875,7 +875,7 @@ test("uploads a file and sends a file-only message using its attachment ID", asy
   Object.defineProperty(global, "crypto", {
     configurable: true,
     value: {
-      randomUUID: jest
+      randomUUID: vi
         .fn()
         .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
         .mockReturnValueOnce("22222222-2222-4222-8222-222222222222"),
@@ -1104,21 +1104,23 @@ test("stops audio tracks and closes the peer connection on unmount", async () =>
     if (event === "callIceServers")
       ack({ ok: true, iceServers: [{ urls: "stun:stun.example.com" }] });
   });
-  const track = { stop: jest.fn() };
+  const track = { stop: vi.fn() };
   const stream = { getTracks: () => [track] };
-  const getUserMedia = jest.fn().mockResolvedValue(stream);
+  const getUserMedia = vi.fn().mockResolvedValue(stream);
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,
     value: { getUserMedia },
   });
   const connection = {
-    addTrack: jest.fn(),
-    close: jest.fn(),
-    createOffer: jest.fn().mockResolvedValue({ type: "offer" }),
-    setLocalDescription: jest.fn().mockResolvedValue(),
+    addTrack: vi.fn(),
+    close: vi.fn(),
+    createOffer: vi.fn().mockResolvedValue({ type: "offer" }),
+    setLocalDescription: vi.fn().mockResolvedValue(),
     signalingState: "stable",
   };
-  global.RTCPeerConnection = jest.fn(() => connection);
+  global.RTCPeerConnection = vi.fn(function () {
+    return connection;
+  });
 
   const view = renderChat();
   const onAccepted = mockSocket.on.mock.calls.find(
@@ -1135,7 +1137,7 @@ test("stops audio tracks and closes the peer connection on unmount", async () =>
 
 test("holds an early offer until the callee finishes opening local media", async () => {
   let resolveMedia;
-  const getUserMedia = jest.fn(
+  const getUserMedia = vi.fn(
     () =>
       new Promise((resolve) => {
         resolveMedia = resolve;
@@ -1146,15 +1148,19 @@ test("holds an early offer until the callee finishes opening local media", async
     value: { getUserMedia },
   });
   const connection = {
-    addTrack: jest.fn(),
-    close: jest.fn(),
+    addTrack: vi.fn(),
+    close: vi.fn(),
     signalingState: "stable",
-    setRemoteDescription: jest.fn().mockResolvedValue(),
-    createAnswer: jest.fn().mockResolvedValue({ type: "answer", sdp: "v=0" }),
-    setLocalDescription: jest.fn().mockResolvedValue(),
+    setRemoteDescription: vi.fn().mockResolvedValue(),
+    createAnswer: vi.fn().mockResolvedValue({ type: "answer", sdp: "v=0" }),
+    setLocalDescription: vi.fn().mockResolvedValue(),
   };
-  global.RTCPeerConnection = jest.fn(() => connection);
-  global.RTCSessionDescription = jest.fn((value) => value);
+  global.RTCPeerConnection = vi.fn(function () {
+    return connection;
+  });
+  global.RTCSessionDescription = vi.fn(function (value) {
+    return value;
+  });
   mockSocket.emit.mockImplementation((event, _payload, ack) => {
     if (event === "callAccepted") ack({ ok: true });
     if (event === "callIceServers")
@@ -1178,7 +1184,7 @@ test("holds an early offer until the callee finishes opening local media", async
     onOffer({ callId: "call-1", offer: { type: "offer", sdp: "v=0" } }),
   );
   await act(async () => {
-    resolveMedia({ getTracks: () => [{ stop: jest.fn() }] });
+    resolveMedia({ getTracks: () => [{ stop: vi.fn() }] });
   });
   await waitFor(() =>
     expect(connection.setRemoteDescription).toHaveBeenCalled(),

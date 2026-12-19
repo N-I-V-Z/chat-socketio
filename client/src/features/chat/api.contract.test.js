@@ -9,14 +9,14 @@ import {
   listFriendInvitations,
 } from "./api";
 
-jest.mock("../../shared/api/client", () => ({
+vi.mock("../../shared/api/client", () => ({
   __esModule: true,
-  default: { get: jest.fn() },
+  default: { get: vi.fn() },
 }));
 
 const reply = (data) => api.get.mockResolvedValueOnce({ data: { data } });
 
-afterEach(() => jest.clearAllMocks());
+afterEach(() => vi.clearAllMocks());
 
 test("message page requires a cursor and message IDs", async () => {
   reply({

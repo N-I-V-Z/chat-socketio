@@ -6,9 +6,9 @@ import Avatar from "./Avatar";
 test("matching avatar instances share one download and use the file ID as cache version", async () => {
   const originalCreateObjectURL = URL.createObjectURL;
   const originalRevokeObjectURL = URL.revokeObjectURL;
-  URL.createObjectURL = jest.fn(() => "blob:avatar");
-  URL.revokeObjectURL = jest.fn();
-  const get = jest
+  URL.createObjectURL = vi.fn(() => "blob:avatar");
+  URL.revokeObjectURL = vi.fn();
+  const get = vi
     .spyOn(api, "get")
     .mockResolvedValue({ data: new Blob(["image"], { type: "image/png" }) });
   const queryClient = new QueryClient({
@@ -50,13 +50,16 @@ test("offscreen avatars wait until they approach the viewport", async () => {
   const originalCreateObjectURL = URL.createObjectURL;
   const originalRevokeObjectURL = URL.revokeObjectURL;
   let onIntersect;
-  global.IntersectionObserver = jest.fn((callback) => {
-    onIntersect = callback;
-    return { observe: jest.fn(), disconnect: jest.fn() };
-  });
-  URL.createObjectURL = jest.fn(() => "blob:avatar");
-  URL.revokeObjectURL = jest.fn();
-  const get = jest
+  global.IntersectionObserver = class {
+    constructor(callback) {
+      onIntersect = callback;
+    }
+    observe = vi.fn();
+    disconnect = vi.fn();
+  };
+  URL.createObjectURL = vi.fn(() => "blob:avatar");
+  URL.revokeObjectURL = vi.fn();
+  const get = vi
     .spyOn(api, "get")
     .mockResolvedValue({ data: new Blob(["image"], { type: "image/png" }) });
   const queryClient = new QueryClient({

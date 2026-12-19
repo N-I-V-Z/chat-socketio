@@ -7,21 +7,21 @@ import { ToastProvider } from "../../../shared/ui/ToastProvider";
 import ChatSidebar from "./ChatSidebar";
 import { listFriendInvitations, setConversationPreference } from "../api";
 
-jest.mock("react-redux", () => ({ useDispatch: () => jest.fn() }));
-jest.mock("framer-motion", () => ({
+vi.mock("react-redux", () => ({ useDispatch: () => vi.fn() }));
+vi.mock("framer-motion", () => ({
   motion: { button: "button", label: "label" },
   useReducedMotion: () => true,
 }));
-jest.mock("../api", () => ({
-  listFriendInvitations: jest.fn(),
-  setConversationPreference: jest.fn(),
-  uploadAvatar: jest.fn(),
+vi.mock("../api", () => ({
+  listFriendInvitations: vi.fn(),
+  setConversationPreference: vi.fn(),
+  uploadAvatar: vi.fn(),
 }));
-jest.mock("../../../shared/ui/Avatar", () => ({
+vi.mock("../../../shared/ui/Avatar", () => ({
   __esModule: true,
   default: () => <span />,
 }));
-jest.mock("./FriendshipsPanel", () => ({
+vi.mock("./FriendshipsPanel", () => ({
   __esModule: true,
   default: () => null,
 }));
@@ -57,9 +57,9 @@ function show(userList = users) {
             isUnreadSummaryError={false}
             isUserListError={false}
             isUserListPending={false}
-            onRetryUnreadSummary={jest.fn()}
-            onRetryUserList={jest.fn()}
-            onSelectUser={jest.fn()}
+            onRetryUnreadSummary={vi.fn()}
+            onRetryUserList={vi.fn()}
+            onSelectUser={vi.fn()}
             unreadCountByPeer={new Map([[11, 2]])}
             user={{ userId: 7, userName: "Me" }}
             userList={userList}
@@ -73,7 +73,7 @@ function show(userList = users) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   listFriendInvitations.mockResolvedValue({
     sent: [],
     received: [],

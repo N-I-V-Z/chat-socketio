@@ -10,12 +10,12 @@ import { ToastProvider } from "../../shared/ui/ToastProvider";
 import Login from "./Login";
 import Register from "./Register";
 
-jest.mock("../../shared/api/client", () => ({
+vi.mock("../../shared/api/client", () => ({
   __esModule: true,
   default: {
-    post: jest.fn(),
+    post: vi.fn(),
   },
-  setAccessToken: jest.fn(),
+  setAccessToken: vi.fn(),
 }));
 
 function renderAuth(initialPath = "/") {
