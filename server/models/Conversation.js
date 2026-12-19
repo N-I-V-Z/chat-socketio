@@ -16,6 +16,11 @@ module.exports = function (sequelize, DataTypes) {
         type: DataTypes.STRING(22),
         allowNull: true,
       },
+      conversationKind: {
+        type: DataTypes.STRING(16),
+        allowNull: false,
+        defaultValue: "direct",
+      },
       createdAt: {
         type: DataTypes.DATE,
         allowNull: false,

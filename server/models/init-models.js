@@ -14,6 +14,9 @@ var _Friendship = require("./Friendship");
 var _Notification = require("./Notification");
 var _UserBlock = require("./UserBlock");
 var _ConversationPreference = require("./ConversationPreference");
+var _Group = require("./Group");
+var _GroupMember = require("./GroupMember");
+var _GroupInvitation = require("./GroupInvitation");
 
 function initModels(sequelize) {
   var Message = _Message(sequelize, DataTypes);
@@ -31,6 +34,9 @@ function initModels(sequelize) {
   var Notification = _Notification(sequelize, DataTypes);
   var UserBlock = _UserBlock(sequelize, DataTypes);
   var ConversationPreference = _ConversationPreference(sequelize, DataTypes);
+  var Group = _Group(sequelize, DataTypes);
+  var GroupMember = _GroupMember(sequelize, DataTypes);
+  var GroupInvitation = _GroupInvitation(sequelize, DataTypes);
   PushSubscription.belongsTo(Users, { as: "User", foreignKey: "userId" });
   Users.hasMany(PushSubscription, {
     as: "PushSubscriptions",
@@ -67,6 +73,32 @@ function initModels(sequelize) {
     foreignKey: "userId",
     otherKey: "conversationId",
   });
+  Group.belongsTo(Conversation, {
+    as: "Conversation",
+    foreignKey: "conversationId",
+  });
+  Conversation.hasOne(Group, { as: "Group", foreignKey: "conversationId" });
+  Group.belongsTo(Users, { as: "Owner", foreignKey: "ownerId" });
+  Users.hasMany(Group, { as: "OwnedGroups", foreignKey: "ownerId" });
+  GroupMember.belongsTo(Group, { as: "Group", foreignKey: "groupId" });
+  Group.hasMany(GroupMember, { as: "Members", foreignKey: "groupId" });
+  GroupMember.belongsTo(Users, { as: "User", foreignKey: "userId" });
+  Users.hasMany(GroupMember, { as: "GroupMemberships", foreignKey: "userId" });
+  GroupInvitation.belongsTo(Group, { as: "Group", foreignKey: "groupId" });
+  Group.hasMany(GroupInvitation, {
+    as: "Invitations",
+    foreignKey: "groupId",
+  });
+  GroupInvitation.belongsTo(Users, { as: "Inviter", foreignKey: "inviterId" });
+  GroupInvitation.belongsTo(Users, { as: "Invitee", foreignKey: "inviteeId" });
+  Users.hasMany(GroupInvitation, {
+    as: "SentGroupInvitations",
+    foreignKey: "inviterId",
+  });
+  Users.hasMany(GroupInvitation, {
+    as: "ReceivedGroupInvitations",
+    foreignKey: "inviteeId",
+  });
   RefreshToken.belongsTo(Users, { as: "User", foreignKey: "userId" });
   Users.hasMany(RefreshToken, { as: "RefreshTokens", foreignKey: "userId" });
   Message.hasMany(MessageReadReceipt, {
@@ -102,6 +134,9 @@ function initModels(sequelize) {
     Notification,
     UserBlock,
     ConversationPreference,
+    Group,
+    GroupMember,
+    GroupInvitation,
   };
 }
 module.exports = initModels;

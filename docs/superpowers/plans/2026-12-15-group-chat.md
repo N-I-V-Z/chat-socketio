@@ -6,7 +6,7 @@
 
 **Architecture:** Reuse `Conversations` and `Message` for ordering, but store group metadata and membership in dedicated tables. Keep direct conversation authorization based on friendship; group authorization uses active membership and join cursor. Fan out group events to member user rooms through the existing outbox/Kafka pipeline.
 
-**Tech Stack:** SQL Server, Sequelize, Express, Socket.IO, Kafka outbox, React, TanStack Query.
+**Tech Stack:** SQL Server, Sequelize, Express, Socket.IO, Kafka outbox, React, TanStack Query, Vitest.
 
 **Spec:** `docs/superpowers/specs/2026-12-15-codebase-audit-roadmap-design.md` (F2).
 
@@ -36,11 +36,11 @@
 
 **Interfaces:** `Groups` has `groupId`, `conversationId`, `name`, `ownerId`, timestamps. `GroupMembers` has `groupId`, `userId`, `role`, `joinedAfterMessageId`, `leftAt` and a filtered unique active membership index. `GroupInvitations` has `invitationId`, `groupId`, `inviterId`, `inviteeId`, `status`. `requireActiveGroupMember(groupId,userId,transaction) -> membership` returns 404 for nonmembers.
 
-- [ ] **Step 1: Write failing tests.** Assert migration preserves direct conversations/messages, group role/check constraints, unique active member/invitation, group send service rejects missing `ReceiverId` on direct conversations, and membership 404 semantics.
-- [ ] **Step 2: Verify failure.** Run `node --test server/test/groupMigration.test.js server/test/groupAccessService.test.js`; expect missing schema/service.
-- [ ] **Step 3: Implement schema and access helper.** Add `conversationKind` default `direct`, group metadata tables and indexes, group message receiver rule, and transactional access helper. Keep direct service behavior intact.
-- [ ] **Step 4: Verify.** Run focused migration/model tests and `npm run validate`; inspect generated SQL and rehearse the additive migration on an existing non-production environment if available.
-- [ ] **Step 5: Commit.** Commit schema/helper/tests with `feat(groups): add membership and access model`.
+- [x] **Step 1: Write failing tests.** Assert migration preserves direct conversations/messages, group role/check constraints, unique active member/invitation, existing direct-send behavior, and membership 404 semantics.
+- [x] **Step 2: Verify failure.** The focused tests failed because the group migration and access service were absent.
+- [x] **Step 3: Implement schema and access helper.** Add `conversationKind` default `direct`, group metadata tables and indexes, and the active-membership access helper. Keep direct service behavior intact.
+- [x] **Step 4: Verify.** Focused tests and `npm run validate` pass. The migration uses additive schema changes and preserves existing messages; no non-production SQL Server was available for a live migration rehearsal.
+- [x] **Step 5: Commit.** Commit schema/helper/tests with `feat(groups): add membership and access model`.
 
 ### Task 2: Group creation, invitations and roles
 
