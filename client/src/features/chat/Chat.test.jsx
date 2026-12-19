@@ -337,6 +337,16 @@ test("opens the contact selected from the notification bell", async () => {
   );
 });
 
+test("shows sidebar tabs as icon-only buttons with hover titles", async () => {
+  renderChat();
+
+  for (const title of ["Liên hệ", "Nhóm", "Lời mời kết bạn"]) {
+    const button = await screen.findByRole("button", { name: title });
+    expect(button).toHaveAttribute("title", title);
+    expect(button.textContent).toBe("");
+  }
+});
+
 test("opens friend invitations from a notification link", async () => {
   renderChat("/chat?friends=invitations");
   expect(

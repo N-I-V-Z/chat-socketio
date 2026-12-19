@@ -6,9 +6,11 @@ import {
   Archive,
   BellOff,
   Camera,
+  ContactRound,
   MoreVertical,
   Search,
   UserPlus,
+  UserRoundPlus,
   Users,
 } from "lucide-react";
 import { useDispatch } from "react-redux";
@@ -280,44 +282,49 @@ function ChatSidebar({
         <button
           type="button"
           onClick={() => setMode("contacts")}
+          aria-label="Liên hệ"
+          title="Liên hệ"
           aria-current={mode === "contacts" ? "page" : undefined}
           className={cn(
-            "min-h-10 rounded-lg px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
+            "grid size-10 shrink-0 place-items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
             mode === "contacts"
               ? "bg-cyan-300/10 text-cyan-200"
-              : "text-muted hover:text-ink",
+              : "text-muted hover:bg-white/[0.05] hover:text-ink",
           )}
         >
-          Liên hệ
+          <ContactRound aria-hidden="true" className="size-5" />
         </button>
         <button
           type="button"
           onClick={() => setMode("groups")}
+          aria-label="Nhóm"
+          title="Nhóm"
           aria-current={mode === "groups" ? "page" : undefined}
           className={cn(
-            "min-h-10 rounded-lg px-2.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
+            "grid size-10 shrink-0 place-items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
             mode === "groups"
               ? "bg-cyan-300/10 text-cyan-200"
-              : "text-muted hover:text-ink",
+              : "text-muted hover:bg-white/[0.05] hover:text-ink",
           )}
         >
-          <Users aria-hidden="true" className="mr-1 inline size-3.5" />
-          Nhóm
+          <Users aria-hidden="true" className="size-5" />
         </button>
         <button
           type="button"
           onClick={() => setMode("invitations")}
+          aria-label="Lời mời kết bạn"
+          title="Lời mời kết bạn"
           aria-current={mode === "invitations" ? "page" : undefined}
           className={cn(
-            "min-h-10 rounded-lg px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
+            "relative grid size-10 shrink-0 place-items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
             mode === "invitations"
               ? "bg-cyan-300/10 text-cyan-200"
-              : "text-muted hover:text-ink",
+              : "text-muted hover:bg-white/[0.05] hover:text-ink",
           )}
         >
-          Lời mời kết bạn{" "}
+          <UserRoundPlus aria-hidden="true" className="size-5" />
           {receivedCount > 0 && (
-            <span className="ml-1 rounded-full bg-cyan-300 px-1.5 py-0.5 text-[10px] text-slate-950">
+            <span className="absolute -right-1 -top-1 rounded-full bg-cyan-300 px-1.5 py-0.5 text-[10px] text-slate-950">
               {receivedCount}
             </span>
           )}
