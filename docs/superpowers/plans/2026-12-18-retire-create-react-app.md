@@ -29,22 +29,22 @@
 
 **Files:** `client/package.json`, `client/package-lock.json`, `client/index.html`, `client/vite.config.*`, `client/Dockerfile`, client entry and environment helper.
 
-- [ ] Add Vite configuration and move the HTML entry without changing route paths or API-root behavior.
-- [ ] Preserve public assets and the Push service worker path; run development and production builds.
-- [ ] Remove `react-scripts` only when the new build serves the app correctly; commit build migration.
+- [x] Add Vite configuration and move the HTML entry without changing route paths or API-root behavior.
+- [x] Preserve public assets and the Push service worker path; run development and production builds.
+- [x] Remove `react-scripts` only when the new build serves the app correctly; commit build migration.
 
 ### Task 2: Migrate tests
 
 **Files:** client test setup and existing `*.test.jsx` suites.
 
-- [ ] Replace CRA's test runner with Vitest or maintained Jest, retaining Testing Library assertions and mocks.
-- [ ] Run the full client suite and TypeScript check; fix compatibility issues without weakening assertions.
-- [ ] Commit test migration separately.
+- [x] Replace CRA's test runner with Vitest, retaining Testing Library assertions and mocks.
+- [x] Run the full client suite and TypeScript check; fix compatibility issues without weakening assertions.
+- [x] Commit test migration separately.
 
 ### Task 3: Audit and acceptance
 
 **Files:** `docs/operations/dependency-security.md`, CI and Docker configuration as needed.
 
-- [ ] Run clean `npm ci`, tests, production build, Docker client build and full `npm audit`.
-- [ ] Record remaining advisories and smoke-test routing, login, chat and Web Push in browser.
+- [x] Run clean client `npm ci`, tests, production build and full `npm audit` (0 advisories).
+- [ ] Build the client Docker image and smoke-test routing, login, chat and Web Push in browser. Docker Desktop was unavailable locally; browser acceptance remains with the user.
 - [ ] Request whole-branch review and user acceptance; push/PR after confirmation.
