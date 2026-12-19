@@ -12,9 +12,12 @@ const friendshipService = require("./friendshipService");
 const notificationService = require("./notificationService");
 const preferences = require("./conversationPreferenceService");
 const { toPlainMessage, withReplySummary } = require("./messageView");
+const groupAccessService = require("./groupAccessService");
+const { acquireGroupMessageOrderLock } = require("./groupMessageOrderLock");
 
 async function recordMessageCreated({
   conversationId,
+  kind = "direct",
   messageId,
   senderId,
   recipientUserIds,
@@ -26,6 +29,7 @@ async function recordMessageCreated({
     conversationId: Number(conversationId),
     messageId: Number(messageId),
     senderId: Number(senderId),
+    ...(kind === "group" ? { kind: "group" } : {}),
     recipientUserIds: [...new Set(recipientUserIds.map(Number))].filter(
       (userId) => userId !== Number(senderId),
     ),
@@ -52,6 +56,7 @@ async function sendMessageInTransaction({
   senderId,
   receiverId,
   conversationId,
+  groupId = null,
   message,
   attachmentIds = [],
   clientMessageId = null,
@@ -100,6 +105,30 @@ async function sendMessageInTransaction({
       async (transaction) => {
         let resolvedConversationId = conversationId;
         let resolvedReceiverId = receiverId;
+        let groupRecipientIds = null;
+        let groupJoinCursor = null;
+
+        if (groupId !== null) {
+          const group = await db.Group.findByPk(groupId, { transaction });
+          if (!group)
+            throw httpError(404, "GROUP_NOT_FOUND", "Group not found");
+          resolvedConversationId = Number(group.conversationId);
+          await acquireGroupMessageOrderLock(groupId, transaction);
+          const groupMembership =
+            await groupAccessService.requireActiveGroupMember(
+              groupId,
+              senderId,
+              transaction,
+            );
+          groupJoinCursor = Number(groupMembership.joinedAfterMessageId || 0);
+          const activeMembers = await db.GroupMember.findAll({
+            attributes: ["userId"],
+            where: { groupId, leftAt: null },
+            transaction,
+          });
+          groupRecipientIds = activeMembers.map(({ userId }) => Number(userId));
+          resolvedReceiverId = null;
+        }
 
         if (!resolvedConversationId) {
           const conversation =
@@ -109,7 +138,18 @@ async function sendMessageInTransaction({
               { transaction },
             );
           resolvedConversationId = conversation.conversationId;
-        } else {
+        } else if (groupId === null) {
+          const conversation = await db.Conversation.findByPk(
+            resolvedConversationId,
+            { attributes: ["conversationKind"], transaction },
+          );
+          if (conversation?.conversationKind !== "direct") {
+            throw httpError(
+              404,
+              "CONVERSATION_NOT_FOUND",
+              "Conversation not found",
+            );
+          }
           const participants = await db.ConversationParticipant.findAll({
             attributes: ["userId"],
             where: { conversationId: resolvedConversationId },
@@ -172,7 +212,9 @@ async function sendMessageInTransaction({
           if (
             !target ||
             Number(target.ConversationId) !== Number(resolvedConversationId) ||
-            target.deletedAt
+            target.deletedAt ||
+            (groupJoinCursor !== null &&
+              Number(target.MessageId) <= groupJoinCursor)
           ) {
             throw httpError(
               404,
@@ -191,19 +233,25 @@ async function sendMessageInTransaction({
           },
           { transaction },
         );
-        await notificationService.recordMessage(
-          resolvedReceiverId,
-          senderId,
-          savedMessage.MessageId,
-          resolvedConversationId,
-          transaction,
-        );
-        if (Number(resolvedReceiverId) !== Number(senderId))
-          await preferences.clearArchiveForIncoming(
-            resolvedReceiverId,
+        const notificationRecipients = groupRecipientIds
+          ? groupRecipientIds.filter((id) => id !== Number(senderId))
+          : [Number(resolvedReceiverId)].filter(
+              (id) => id !== Number(senderId),
+            );
+        for (const recipientId of notificationRecipients) {
+          await notificationService.recordMessage(
+            recipientId,
+            senderId,
+            savedMessage.MessageId,
             resolvedConversationId,
             transaction,
           );
+          await preferences.clearArchiveForIncoming(
+            recipientId,
+            resolvedConversationId,
+            transaction,
+          );
+        }
         for (const [position, attachmentId] of attachmentIds.entries()) {
           const [updated] = await db.MessageAttachment.update(
             {
@@ -235,10 +283,12 @@ async function sendMessageInTransaction({
           conversationId: resolvedConversationId,
           messageId: savedMessage.MessageId,
           senderId,
+          kind: groupId === null ? "direct" : "group",
           recipientUserIds:
-            participantUserIds.length > 0
+            groupRecipientIds ||
+            (participantUserIds.length > 0
               ? participantUserIds
-              : [resolvedReceiverId],
+              : [resolvedReceiverId]),
           transaction,
         });
 
@@ -283,7 +333,11 @@ async function sendMessageInTransaction({
 
   await Promise.all([
     cacheService.invalidate(conversationPageKey(result.conversationId)),
-    cacheService.invalidate(conversationKey(senderId, result.receiverId)),
+    ...(result.receiverId == null
+      ? []
+      : [
+          cacheService.invalidate(conversationKey(senderId, result.receiverId)),
+        ]),
   ]);
 
   if (!attachmentIds.length)
@@ -314,8 +368,22 @@ async function addMessageToConversation(
   });
 }
 
+async function addMessageToGroup(groupId, senderId, message, options = {}) {
+  const group = await db.Group.findByPk(groupId, {
+    attributes: ["conversationId"],
+  });
+  if (!group) throw httpError(404, "GROUP_NOT_FOUND", "Group not found");
+  return sendMessageInTransaction({
+    senderId,
+    conversationId: Number(group.conversationId),
+    groupId: Number(groupId),
+    message,
+    ...options,
+  });
+}
+
 async function addMessage(senderId, receiverId, message) {
   return sendMessageInTransaction({ senderId, receiverId, message });
 }
 
-module.exports = { addMessage, addMessageToConversation };
+module.exports = { addMessage, addMessageToConversation, addMessageToGroup };

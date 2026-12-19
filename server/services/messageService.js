@@ -10,6 +10,7 @@ module.exports = {
   searchMessages: historyService.searchMessages,
   addMessage: writeService.addMessage,
   addMessageToConversation: writeService.addMessageToConversation,
+  addMessageToGroup: writeService.addMessageToGroup,
   editMessage: mutationService.editMessage,
   unsendMessage: mutationService.unsendMessage,
 };

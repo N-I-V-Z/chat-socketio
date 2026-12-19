@@ -7,9 +7,23 @@ const { conversationPageKey } = require("./cacheKeys");
 const httpError = require("../utils/httpError");
 const friendshipService = require("./friendshipService");
 const { toPlainMessage } = require("./messageView");
+const groupAccessService = require("./groupAccessService");
 
 async function mutateMessage(userId, conversationId, messageId, text) {
-  await friendshipService.requireConversationFriendship(conversationId, userId);
+  const conversation = await db.Conversation.findByPk(conversationId, {
+    attributes: ["conversationKind"],
+  });
+  const group =
+    conversation?.conversationKind === "group"
+      ? await db.Group.findOne({ where: { conversationId } })
+      : null;
+  if (group)
+    await groupAccessService.requireActiveGroupMember(group.groupId, userId);
+  else
+    await friendshipService.requireConversationFriendship(
+      conversationId,
+      userId,
+    );
   const result = await db.sequelize.transaction(async (transaction) => {
     const membership = await db.ConversationParticipant.findOne({
       where: { conversationId, userId },
@@ -66,11 +80,17 @@ async function mutateMessage(userId, conversationId, messageId, text) {
           transaction,
         },
       );
-    const participants = await db.ConversationParticipant.findAll({
-      attributes: ["userId"],
-      where: { conversationId },
-      transaction,
-    });
+    const participants = group
+      ? await db.GroupMember.findAll({
+          attributes: ["userId"],
+          where: { groupId: group.groupId, leftAt: null },
+          transaction,
+        })
+      : await db.ConversationParticipant.findAll({
+          attributes: ["userId"],
+          where: { conversationId },
+          transaction,
+        });
     const eventId = randomUUID();
     await db.OutboxEvent.create(
       {
@@ -81,6 +101,7 @@ async function mutateMessage(userId, conversationId, messageId, text) {
           conversationId: Number(conversationId),
           messageId: Number(messageId),
           senderId: Number(userId),
+          ...(group ? { kind: "group" } : {}),
           recipientUserIds: participants
             .map((row) => Number(row.userId))
             .filter((id) => id !== Number(userId)),
@@ -109,7 +130,11 @@ async function mutateMessage(userId, conversationId, messageId, text) {
 
 function editMessage(userId, conversationId, messageId, text) {
   if (typeof text !== "string" || !text.trim() || text.length > 4000)
-    throw httpError(400, "INVALID_MESSAGE", "Message must contain 1 to 4000 characters");
+    throw httpError(
+      400,
+      "INVALID_MESSAGE",
+      "Message must contain 1 to 4000 characters",
+    );
   return mutateMessage(userId, conversationId, messageId, text.trim());
 }
 

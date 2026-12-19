@@ -136,6 +136,38 @@ test("group creation rejects a duplicate or self invitee", async () => {
   });
 });
 
+test("group detail reports unread counts per active member without message content", async () => {
+  await withStubs(async ({ replace: stub }) => {
+    stub(db.Group, "findByPk", async () => ({
+      groupId: 12,
+      conversationId: 88,
+      name: "Team",
+      Members: [
+        { userId: 7, role: "owner", User: { userName: "Owner" } },
+        { userId: 9, role: "member", User: { userName: "An" } },
+      ],
+    }));
+    stub(db.GroupMember, "findOne", async () => ({ role: "owner" }));
+    stub(db.sequelize, "query", async (sql, options) => {
+      assert.match(
+        sql,
+        /\[m\]\.\[MessageId\] > \[member\]\.\[joinedAfterMessageId\]/,
+      );
+      assert.equal(options.replacements.groupId, 12);
+      return [{ userId: 9, unreadCount: 3 }];
+    });
+    const group = await groups.getGroup(12, 7);
+    assert.deepEqual(
+      group.Members.map(({ userId, unreadCount }) => [userId, unreadCount]),
+      [
+        [7, 0],
+        [9, 3],
+      ],
+    );
+    assert.equal(JSON.stringify(group).includes("MessageText"), false);
+  });
+});
+
 test("a regular member cannot invite another user", async () => {
   await withStubs(async ({ replace: stub }) => {
     stub(db.Group, "findByPk", async () => ({ groupId: 12, ownerId: 7 }));
@@ -296,6 +328,34 @@ test("owner transfer demotes the old owner and promotes an active member atomica
     );
     assert.equal(roleUpdates[0].where.role, "owner");
     assert.equal(roleUpdates[1].where.userId, 9);
+  });
+});
+
+test("only owner changes an active member between admin and member", async () => {
+  await withStubs(async ({ replace: stub }) => {
+    const updates = [];
+    stub(db.Group, "findByPk", async () => ({ groupId: 12, name: "Team" }));
+    stub(db.GroupMember, "findOne", async ({ where }) => ({
+      groupId: 12,
+      userId: where.userId,
+      role: where.userId === 7 ? "owner" : "member",
+      leftAt: null,
+    }));
+    stub(db.GroupMember, "update", async (values, options) => {
+      updates.push({ values, options });
+      return [1];
+    });
+    stub(db.GroupMember, "findAll", async () => [{ userId: 7 }, { userId: 9 }]);
+
+    const result = await groups.setMemberRole(12, 7, 9, "admin");
+    assert.equal(result.role, "admin");
+    assert.deepEqual(result.otherUserIds, [7, 9]);
+    assert.deepEqual(updates[0].values, { role: "admin" });
+    assert.deepEqual(updates[0].options.where, {
+      groupId: 12,
+      userId: 9,
+      leftAt: null,
+    });
   });
 });
 

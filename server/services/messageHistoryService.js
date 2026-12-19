@@ -8,6 +8,7 @@ const attachmentService = require("./messageAttachmentService");
 const friendshipService = require("./friendshipService");
 const metrics = require("./metrics");
 const { toPlainMessage } = require("./messageView");
+const groupAccessService = require("./groupAccessService");
 const MESSAGE_HISTORY_TTL_SECONDS = 30;
 const MESSAGE_PAGE_SIZE = 30;
 
@@ -16,8 +17,33 @@ async function getMessagePage(
   conversationId,
   beforeMessageId = null,
   afterMessageId = null,
+  groupId = null,
 ) {
-  await friendshipService.requireConversationFriendship(conversationId, userId);
+  let joinCursor = null;
+  if (groupId !== null) {
+    const group = await db.Group.findOne({
+      where: { groupId, conversationId },
+      attributes: ["groupId"],
+    });
+    if (!group) throw httpError(404, "GROUP_NOT_FOUND", "Group not found");
+    const membership = await groupAccessService.requireActiveGroupMember(
+      groupId,
+      userId,
+    );
+    joinCursor = Number(membership.joinedAfterMessageId || 0);
+  } else {
+    const conversation = await db.Conversation.findByPk(conversationId, {
+      attributes: ["conversationKind"],
+    });
+    if (conversation?.conversationKind === "group") {
+      throw httpError(404, "CONVERSATION_NOT_FOUND", "Conversation not found");
+    } else {
+      await friendshipService.requireConversationFriendship(
+        conversationId,
+        userId,
+      );
+    }
+  }
   const membership = await db.ConversationParticipant.findOne({
     attributes: ["conversationId"],
     where: { conversationId, userId },
@@ -28,10 +54,19 @@ async function getMessagePage(
 
   const loadPage = async () => {
     const where = { ConversationId: conversationId };
+    if (joinCursor !== null) where.MessageId = { [Op.gt]: joinCursor };
     if (beforeMessageId !== null) {
-      where.MessageId = { [Op.lt]: beforeMessageId };
+      where.MessageId = {
+        ...(joinCursor !== null ? { [Op.gt]: joinCursor } : {}),
+        [Op.lt]: beforeMessageId,
+      };
     } else if (afterMessageId !== null) {
-      where.MessageId = { [Op.gt]: afterMessageId };
+      where.MessageId = {
+        [Op.gt]:
+          joinCursor === null
+            ? afterMessageId
+            : Math.max(joinCursor, Number(afterMessageId)),
+      };
     }
 
     const rows = await db.Message.findAll({
@@ -70,7 +105,7 @@ async function getMessagePage(
     };
   };
   const page =
-    afterMessageId === null
+    afterMessageId === null && joinCursor === null
       ? await cacheService.getOrLoad(
           conversationPageKey(conversationId, beforeMessageId),
           MESSAGE_HISTORY_TTL_SECONDS,
@@ -124,7 +159,13 @@ async function getMessagePage(
           "deletedAt",
           "revision",
         ],
-        where: { ConversationId: conversationId, MessageId: replyIds },
+        where: {
+          ConversationId: conversationId,
+          MessageId:
+            joinCursor === null
+              ? replyIds
+              : { [Op.in]: replyIds, [Op.gt]: joinCursor },
+        },
       })
     : [];
   const repliesById = new Map(
@@ -145,9 +186,21 @@ async function getMessagePage(
       .map(({ MessageId }) => MessageId),
   );
 
+  const activeMemberIds =
+    joinCursor === null
+      ? null
+      : (
+          await db.GroupMember.findAll({
+            attributes: ["userId"],
+            where: { groupId, leftAt: null },
+          })
+        ).map(({ userId }) => Number(userId));
   const receipts = await db.MessageReadReceipt.findAll({
     attributes: ["MessageId", "UserId", "readAt"],
-    where: { MessageId: pageIds },
+    where: {
+      MessageId: pageIds,
+      ...(activeMemberIds === null ? {} : { UserId: activeMemberIds }),
+    },
     raw: true,
   });
   const receiptsByMessageId = new Map();
@@ -190,8 +243,30 @@ async function searchMessagesInternal(
   conversationId,
   query,
   beforeMessageId = null,
+  groupId = null,
 ) {
-  await friendshipService.requireConversationFriendship(conversationId, userId);
+  let joinCursor = null;
+  if (groupId !== null) {
+    const group = await db.Group.findOne({
+      where: { groupId, conversationId },
+    });
+    if (!group) throw httpError(404, "GROUP_NOT_FOUND", "Group not found");
+    const membership = await groupAccessService.requireActiveGroupMember(
+      groupId,
+      userId,
+    );
+    joinCursor = Number(membership.joinedAfterMessageId || 0);
+  } else {
+    const conversation = await db.Conversation.findByPk(conversationId, {
+      attributes: ["conversationKind"],
+    });
+    if (conversation?.conversationKind === "group")
+      throw httpError(404, "CONVERSATION_NOT_FOUND", "Conversation not found");
+    await friendshipService.requireConversationFriendship(
+      conversationId,
+      userId,
+    );
+  }
   const membership = await db.ConversationParticipant.findOne({
     attributes: ["conversationId"],
     where: { conversationId, userId },
@@ -205,9 +280,15 @@ async function searchMessagesInternal(
     where: {
       ConversationId: conversationId,
       deletedAt: null,
+      ...(joinCursor === null ? {} : { MessageId: { [Op.gt]: joinCursor } }),
       ...(beforeMessageId === null
         ? {}
-        : { MessageId: { [Op.lt]: beforeMessageId } }),
+        : {
+            MessageId: {
+              ...(joinCursor === null ? {} : { [Op.gt]: joinCursor }),
+              [Op.lt]: beforeMessageId,
+            },
+          }),
       [Op.and]: where(fn("CHARINDEX", query.trim(), col("MessageText")), {
         [Op.gt]: 0,
       }),

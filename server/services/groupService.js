@@ -1,4 +1,4 @@
-const { Op } = require("sequelize");
+const { Op, QueryTypes } = require("sequelize");
 const db = require("../models");
 const friendshipService = require("./friendshipService");
 const groupAccessService = require("./groupAccessService");
@@ -42,6 +42,15 @@ async function requireManager(groupId, actorId, transaction) {
       "Only group owners and admins can manage members",
     );
   return { group, membership };
+}
+
+async function activeMemberIds(groupId, transaction) {
+  const rows = await db.GroupMember.findAll({
+    attributes: ["userId"],
+    where: { groupId, leftAt: null },
+    transaction,
+  });
+  return rows.map(({ userId }) => Number(userId));
 }
 
 async function createGroup(ownerId, { name, inviteeIds } = {}) {
@@ -194,7 +203,41 @@ async function getGroup(groupId, userId) {
     ],
   });
   if (!group) throw groupError(404, "GROUP_NOT_FOUND", "Group not found");
-  return { ...plain(group), myRole: membership.role };
+  const unreadRows = await db.sequelize.query(
+    `SELECT [member].[userId], COUNT([m].[MessageId]) AS [unreadCount]
+    FROM [dbo].[GroupMembers] AS [member]
+    LEFT JOIN [dbo].[Message] AS [m]
+      ON [m].[ConversationId] = :conversationId
+      AND [m].[MessageId] > [member].[joinedAfterMessageId]
+      AND [m].[SenderId] <> [member].[userId]
+      AND [m].[deletedAt] IS NULL
+    LEFT JOIN [dbo].[MessageReadReceipts] AS [receipt]
+      ON [receipt].[MessageId] = [m].[MessageId]
+      AND [receipt].[UserId] = [member].[userId]
+    WHERE [member].[groupId] = :groupId
+      AND [member].[leftAt] IS NULL
+      AND [receipt].[MessageId] IS NULL
+    GROUP BY [member].[userId];`,
+    {
+      replacements: {
+        groupId: groupKey,
+        conversationId: Number(group.conversationId),
+      },
+      type: QueryTypes.SELECT,
+    },
+  );
+  const unreadByUser = new Map(
+    unreadRows.map((row) => [Number(row.userId), Number(row.unreadCount)]),
+  );
+  const result = plain(group);
+  return {
+    ...result,
+    Members: (result.Members || []).map((member) => ({
+      ...member,
+      unreadCount: unreadByUser.get(Number(member.userId)) || 0,
+    })),
+    myRole: membership.role,
+  };
 }
 
 async function listMyInvitations(userId) {
@@ -475,6 +518,64 @@ async function removeMember(groupId, actorId, userId) {
   );
 }
 
+async function setMemberRole(groupId, actorId, userId, role) {
+  const groupKey = id(groupId);
+  const actor = id(actorId, "INVALID_USER_ID");
+  const target = id(userId, "INVALID_USER_ID");
+  if (!["admin", "member"].includes(role))
+    throw groupError(400, "INVALID_GROUP_ROLE", "Invalid group role");
+  return db.sequelize.transaction(
+    {
+      isolationLevel: db.Sequelize.Transaction.ISOLATION_LEVELS.SERIALIZABLE,
+    },
+    async (transaction) => {
+      const { group } = await requireManager(groupKey, actor, transaction);
+      const actorMembership = await groupAccessService.requireActiveGroupMember(
+        groupKey,
+        actor,
+        transaction,
+      );
+      if (actorMembership.role !== "owner")
+        throw groupError(
+          403,
+          "GROUP_PERMISSION_DENIED",
+          "Only the owner can change member roles",
+        );
+      const member = await groupAccessService.requireActiveGroupMember(
+        groupKey,
+        target,
+        transaction,
+      );
+      if (member.role === "owner")
+        throw groupError(
+          409,
+          "GROUP_OWNER_ROLE_FIXED",
+          "The owner role cannot be changed",
+        );
+      const [updated] = await db.GroupMember.update(
+        { role },
+        {
+          where: { groupId: groupKey, userId: target, leftAt: null },
+          transaction,
+        },
+      );
+      if (updated !== 1)
+        throw groupError(
+          409,
+          "GROUP_MEMBER_CHANGED",
+          "Group member changed; retry",
+        );
+      return {
+        groupId: groupKey,
+        groupName: group.name,
+        userId: target,
+        role,
+        otherUserIds: await activeMemberIds(groupKey, transaction),
+      };
+    },
+  );
+}
+
 async function transferOwner(groupId, ownerId, newOwnerId) {
   const groupKey = id(groupId);
   const owner = id(ownerId, "INVALID_USER_ID");
@@ -608,6 +709,7 @@ module.exports = {
   respond,
   cancelInvitation,
   removeMember,
+  setMemberRole,
   transferOwner,
   leave,
 };

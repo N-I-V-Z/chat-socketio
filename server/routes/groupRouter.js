@@ -4,6 +4,8 @@ const controller = require("../controller/groupController");
 const requireAccessToken = require("../middleware/requireAccessToken");
 const requireTrustedOrigin = require("../middleware/requireTrustedOrigin");
 const validate = require("../middleware/validateRequest");
+const chatSchema = require("../validation/chat");
+const messageController = require("../controller/groupMessageController");
 
 const id = z.coerce.number().int().positive().safe();
 const groupIdParams = { params: z.object({ groupId: id }) };
@@ -21,6 +23,32 @@ const createBody = {
 };
 
 router.use(requireAccessToken);
+const groupMessageParams = { params: z.object({ groupId: id }) };
+router.get(
+  "/:groupId/messages",
+  validate({ params: groupMessageParams.params, query: chatSchema.cursor }),
+  messageController.list,
+);
+router.get(
+  "/:groupId/messages/search",
+  validate({ params: groupMessageParams.params, query: chatSchema.search }),
+  messageController.search,
+);
+router.post(
+  "/:groupId/messages",
+  requireTrustedOrigin,
+  validate({
+    params: groupMessageParams.params,
+    body: chatSchema.conversationMessage,
+  }),
+  messageController.send,
+);
+router.put(
+  "/:groupId/read-receipt",
+  requireTrustedOrigin,
+  validate({ params: groupMessageParams.params, body: chatSchema.receipt }),
+  messageController.markRead,
+);
 router.get("/invitations", controller.listMine);
 router.post(
   "/invitations/:invitationId/accept",
@@ -61,6 +89,15 @@ router.delete(
   requireTrustedOrigin,
   validate({ params: z.object({ groupId: id, userId: id }) }),
   controller.removeMember,
+);
+router.patch(
+  "/:groupId/members/:userId/role",
+  requireTrustedOrigin,
+  validate({
+    params: z.object({ groupId: id, userId: id }),
+    body: z.object({ role: z.enum(["admin", "member"]) }).strict(),
+  }),
+  controller.setMemberRole,
 );
 router.put(
   "/:groupId/owner",

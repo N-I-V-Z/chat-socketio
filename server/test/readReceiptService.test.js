@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { QueryTypes } = require("sequelize");
 const db = require("../models");
+db.Conversation.findByPk = async () => ({ conversationKind: "direct" });
 db.UserBlock.findOne = async () => null;
 const readReceiptService = require("../services/readReceiptService");
 require("../services/notificationService").markMessagesRead = async () =>
@@ -44,6 +45,44 @@ test("unread summary is scoped to the requesting user and normalizes SQL counts"
         peerUserId: 9,
         peerName: "An",
         unreadCount: 4,
+        latestMessageAt: "2026-12-14T10:00:00.000Z",
+      },
+    ]);
+  } finally {
+    db.sequelize.query = originalQuery;
+  }
+});
+
+test("group unread summary uses the member join cursor and exposes group metadata", async () => {
+  const originalQuery = db.sequelize.query;
+  db.sequelize.query = async (sql, options) => {
+    assert.match(
+      sql,
+      /\[m\]\.\[MessageId\] > \[member\]\.\[joinedAfterMessageId\]/,
+    );
+    assert.match(sql, /\[conversation\]\.\[conversationKind\] = 'direct'/);
+    assert.equal(options.replacements.userId, 7);
+    return [
+      {
+        conversationId: "88",
+        conversationKind: "group",
+        groupId: "12",
+        peerUserId: null,
+        peerName: "Design team",
+        unreadCount: "3",
+        latestMessageAt: new Date("2026-12-14T10:00:00Z"),
+      },
+    ];
+  };
+  try {
+    assert.deepEqual(await readReceiptService.getUnreadSummary(7), [
+      {
+        conversationId: 88,
+        conversationKind: "group",
+        groupId: 12,
+        groupName: "Design team",
+        peerName: "Design team",
+        unreadCount: 3,
         latestMessageAt: "2026-12-14T10:00:00.000Z",
       },
     ]);

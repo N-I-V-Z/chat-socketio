@@ -100,6 +100,17 @@ exports.removeMember = asyncHandler(async (req, res) => {
   success(res, result);
 });
 
+exports.setMemberRole = asyncHandler(async (req, res) => {
+  const result = await groups.setMemberRole(
+    req.params.groupId,
+    req.auth.userId,
+    req.params.userId,
+    req.validated.body.role,
+  );
+  emit(req, result.otherUserIds);
+  success(res, result);
+});
+
 exports.transferOwner = asyncHandler(async (req, res) => {
   const result = await groups.transferOwner(
     req.params.groupId,

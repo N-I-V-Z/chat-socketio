@@ -63,3 +63,20 @@ test("group invitation action routes include accept, decline, and requester canc
     ),
   );
 });
+
+test("group message routes expose scoped history, search, send and read receipts", () => {
+  const routes = router.stack
+    .filter(({ route }) => route)
+    .map(({ route }) => ({ path: route.path, methods: route.methods }));
+  for (const [path, method] of [
+    ["/:groupId/messages", "get"],
+    ["/:groupId/messages/search", "get"],
+    ["/:groupId/messages", "post"],
+    ["/:groupId/read-receipt", "put"],
+    ["/:groupId/members/:userId/role", "patch"],
+  ]) {
+    assert.ok(
+      routes.some((route) => route.path === path && route.methods[method]),
+    );
+  }
+});

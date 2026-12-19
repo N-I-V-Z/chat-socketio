@@ -113,6 +113,19 @@ function storageConfig() {
 }
 
 async function requireParticipant(conversationId, userId) {
+  const conversation = await db.Conversation.findByPk(conversationId, {
+    attributes: ["conversationKind"],
+  });
+  if (conversation?.conversationKind === "group") {
+    const group = await db.Group.findOne({
+      where: { conversationId },
+      attributes: ["groupId"],
+    });
+    if (!group)
+      throw httpError(404, "CONVERSATION_NOT_FOUND", "Conversation not found");
+    await requireGroupMember(group.groupId, userId);
+    return;
+  }
   await friendshipService.requireConversationFriendship(conversationId, userId);
   const row = await db.ConversationParticipant.findOne({
     where: { conversationId, userId },
@@ -120,6 +133,16 @@ async function requireParticipant(conversationId, userId) {
   });
   if (!row)
     throw httpError(404, "CONVERSATION_NOT_FOUND", "Conversation not found");
+}
+
+async function requireGroupMember(groupId, userId) {
+  const membership = await db.GroupMember.findOne({
+    where: { groupId, userId, leftAt: null },
+    attributes: ["joinedAfterMessageId"],
+  });
+  if (!membership)
+    throw httpError(404, "CONVERSATION_NOT_FOUND", "Conversation not found");
+  return membership;
 }
 
 function parseName(value) {
@@ -471,10 +494,28 @@ async function getAuthorizedAttachment(attachmentId, userId) {
     throw httpError(404, "ATTACHMENT_NOT_FOUND", "File not found");
   await requireParticipant(attachment.conversationId, userId);
   const message = await db.Message.findByPk(attachment.MessageId, {
-    attributes: ["deletedAt"],
+    attributes: ["MessageId", "deletedAt"],
   });
   if (!message || message.deletedAt)
     throw httpError(404, "ATTACHMENT_NOT_FOUND", "File not found");
+  const conversation = await db.Conversation.findByPk(
+    attachment.conversationId,
+    { attributes: ["conversationKind"] },
+  );
+  if (conversation?.conversationKind === "group") {
+    const group = await db.Group.findOne({
+      where: { conversationId: attachment.conversationId },
+      attributes: ["groupId"],
+    });
+    const membership = group
+      ? await requireGroupMember(group.groupId, userId)
+      : null;
+    if (
+      !membership ||
+      Number(message.MessageId) <= Number(membership.joinedAfterMessageId)
+    )
+      throw httpError(404, "ATTACHMENT_NOT_FOUND", "File not found");
+  }
   return attachment;
 }
 
