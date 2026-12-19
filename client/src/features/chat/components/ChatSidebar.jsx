@@ -6,9 +6,12 @@ import {
   Archive,
   BellOff,
   Camera,
+  ContactRound,
   MoreVertical,
   Search,
   UserPlus,
+  UserRoundPlus,
+  Users,
 } from "lucide-react";
 import { useDispatch } from "react-redux";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,6 +27,7 @@ import { useToast } from "../../../shared/ui/ToastProvider";
 import Avatar from "../../../shared/ui/Avatar";
 import { cn } from "../../../shared/ui/cn";
 import FriendshipsPanel from "./FriendshipsPanel";
+import GroupsPanel from "./GroupsPanel";
 
 function ChatSidebar({
   isMobileConversationOpen,
@@ -38,6 +42,9 @@ function ChatSidebar({
   user,
   userList,
   selectedUserId,
+  selectedGroupId,
+  unreadCountByGroup,
+  onSelectGroup,
 }) {
   const [search, setSearch] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
@@ -49,11 +56,15 @@ function ChatSidebar({
   const [searchParams] = useSearchParams();
   const inviteRoute = searchParams.get("friends") === "invitations";
   const peerRoute = searchParams.has("userId");
-  const [mode, setMode] = useState(inviteRoute ? "invitations" : "contacts");
+  const groupRoute = searchParams.has("groupId");
+  const [mode, setMode] = useState(
+    inviteRoute ? "invitations" : groupRoute ? "groups" : "contacts",
+  );
   useEffect(() => {
     if (inviteRoute) setMode("invitations");
+    else if (groupRoute) setMode("groups");
     else if (peerRoute) setMode("contacts");
-  }, [inviteRoute, peerRoute]);
+  }, [inviteRoute, peerRoute, groupRoute]);
   useEffect(() => {
     if (openPreferenceMenu === null) return undefined;
     const close = () => setOpenPreferenceMenu(null);
@@ -271,30 +282,49 @@ function ChatSidebar({
         <button
           type="button"
           onClick={() => setMode("contacts")}
+          aria-label="Liên hệ"
+          title="Liên hệ"
           aria-current={mode === "contacts" ? "page" : undefined}
           className={cn(
-            "min-h-10 rounded-lg px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
+            "grid size-10 shrink-0 place-items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
             mode === "contacts"
               ? "bg-cyan-300/10 text-cyan-200"
-              : "text-muted hover:text-ink",
+              : "text-muted hover:bg-white/[0.05] hover:text-ink",
           )}
         >
-          Liên hệ
+          <ContactRound aria-hidden="true" className="size-5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("groups")}
+          aria-label="Nhóm"
+          title="Nhóm"
+          aria-current={mode === "groups" ? "page" : undefined}
+          className={cn(
+            "grid size-10 shrink-0 place-items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
+            mode === "groups"
+              ? "bg-cyan-300/10 text-cyan-200"
+              : "text-muted hover:bg-white/[0.05] hover:text-ink",
+          )}
+        >
+          <Users aria-hidden="true" className="size-5" />
         </button>
         <button
           type="button"
           onClick={() => setMode("invitations")}
+          aria-label="Lời mời kết bạn"
+          title="Lời mời kết bạn"
           aria-current={mode === "invitations" ? "page" : undefined}
           className={cn(
-            "min-h-10 rounded-lg px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
+            "relative grid size-10 shrink-0 place-items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
             mode === "invitations"
               ? "bg-cyan-300/10 text-cyan-200"
-              : "text-muted hover:text-ink",
+              : "text-muted hover:bg-white/[0.05] hover:text-ink",
           )}
         >
-          Lời mời kết bạn{" "}
+          <UserRoundPlus aria-hidden="true" className="size-5" />
           {receivedCount > 0 && (
-            <span className="ml-1 rounded-full bg-cyan-300 px-1.5 py-0.5 text-[10px] text-slate-950">
+            <span className="absolute -right-1 -top-1 rounded-full bg-cyan-300 px-1.5 py-0.5 text-[10px] text-slate-950">
               {receivedCount}
             </span>
           )}
@@ -537,6 +567,14 @@ function ChatSidebar({
             )}
           </ul>
         </>
+      ) : mode === "groups" ? (
+        <GroupsPanel
+          userId={user?.userId}
+          userList={userList}
+          selectedGroupId={selectedGroupId}
+          unreadCountByGroup={unreadCountByGroup}
+          onSelectGroup={onSelectGroup}
+        />
       ) : (
         <FriendshipsPanel mode={mode} userId={user?.userId} />
       )}

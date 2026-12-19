@@ -1,9 +1,10 @@
-const { QueryTypes } = require("sequelize");
+const { QueryTypes, Op } = require("sequelize");
 const db = require("../models");
 const httpError = require("../utils/httpError");
 const friendshipService = require("./friendshipService");
 const notificationService = require("./notificationService");
 const metrics = require("./metrics");
+const groupAccessService = require("./groupAccessService");
 
 function parseId(value, code, message) {
   const parsed = Number(value);
@@ -21,11 +22,16 @@ async function getUnreadSummaryInternal(userId) {
   );
   const rows = await db.sequelize.query(
     `SELECT [self].[conversationId] AS [conversationId],
+      CAST('direct' AS varchar(16)) AS [conversationKind],
+      CAST(NULL AS int) AS [groupId],
       [peer].[userId] AS [peerUserId],
       [sender].[userName] AS [peerName],
       COUNT([m].[MessageId]) AS [unreadCount],
       MAX([m].[Timestamp]) AS [latestMessageAt]
     FROM [dbo].[ConversationParticipants] AS [self]
+    INNER JOIN [dbo].[Conversations] AS [conversation]
+      ON [conversation].[conversationId] = [self].[conversationId]
+      AND [conversation].[conversationKind] = 'direct'
     INNER JOIN [dbo].[ConversationParticipants] AS [peer]
       ON [peer].[conversationId] = [self].[conversationId]
       AND [peer].[userId] <> [self].[userId]
@@ -45,6 +51,33 @@ async function getUnreadSummaryInternal(userId) {
     WHERE [self].[userId] = :userId
       AND [receipt].[MessageId] IS NULL
     GROUP BY [self].[conversationId], [peer].[userId], [sender].[userName]
+    HAVING COUNT([m].[MessageId]) > 0
+    UNION ALL
+    SELECT [self].[conversationId] AS [conversationId],
+      CAST('group' AS varchar(16)) AS [conversationKind],
+      [g].[groupId] AS [groupId],
+      CAST(NULL AS int) AS [peerUserId],
+      [g].[name] AS [peerName],
+      COUNT([m].[MessageId]) AS [unreadCount],
+      MAX([m].[Timestamp]) AS [latestMessageAt]
+    FROM [dbo].[ConversationParticipants] AS [self]
+    INNER JOIN [dbo].[GroupMembers] AS [member]
+      ON [member].[userId] = [self].[userId]
+      AND [member].[leftAt] IS NULL
+    INNER JOIN [dbo].[Groups] AS [g]
+      ON [g].[groupId] = [member].[groupId]
+      AND [g].[conversationId] = [self].[conversationId]
+    LEFT JOIN [dbo].[Message] AS [m]
+      ON [m].[ConversationId] = [self].[conversationId]
+      AND [m].[MessageId] > [member].[joinedAfterMessageId]
+      AND [m].[SenderId] <> [self].[userId]
+      AND [m].[deletedAt] IS NULL
+    LEFT JOIN [dbo].[MessageReadReceipts] AS [receipt]
+      ON [receipt].[MessageId] = [m].[MessageId]
+      AND [receipt].[UserId] = [self].[userId]
+    WHERE [self].[userId] = :userId
+      AND [receipt].[MessageId] IS NULL
+    GROUP BY [self].[conversationId], [g].[groupId], [g].[name]
     HAVING COUNT([m].[MessageId]) > 0;`,
     {
       replacements: { userId: currentUserId },
@@ -55,13 +88,17 @@ async function getUnreadSummaryInternal(userId) {
   return rows.map(
     ({
       conversationId,
+      conversationKind,
+      groupId,
       peerUserId,
       peerName,
       unreadCount,
       latestMessageAt,
     }) => ({
       conversationId: Number(conversationId),
-      peerUserId: Number(peerUserId),
+      ...(conversationKind === "group"
+        ? { conversationKind, groupId: Number(groupId), groupName: peerName }
+        : { peerUserId: Number(peerUserId) }),
       peerName,
       unreadCount: Number(unreadCount),
       latestMessageAt: latestMessageAt
@@ -96,12 +133,34 @@ async function markConversationRead(userId, conversationId, upToMessageId) {
     "INVALID_MESSAGE_CURSOR",
     "A valid message cursor is required",
   );
-  await friendshipService.requireConversationFriendship(
-    currentConversationId,
-    currentUserId,
-  );
+  const conversation = await db.Conversation.findByPk(currentConversationId, {
+    attributes: ["conversationKind"],
+  });
+  const group =
+    conversation?.conversationKind === "group"
+      ? await db.Group.findOne({
+          where: { conversationId: currentConversationId },
+        })
+      : null;
+  if (group)
+    await groupAccessService.requireActiveGroupMember(
+      group.groupId,
+      currentUserId,
+    );
+  else
+    await friendshipService.requireConversationFriendship(
+      currentConversationId,
+      currentUserId,
+    );
 
   return db.sequelize.transaction(async (transaction) => {
+    const groupMembership = group
+      ? await groupAccessService.requireActiveGroupMember(
+          group.groupId,
+          currentUserId,
+          transaction,
+        )
+      : null;
     const membership = await db.ConversationParticipant.findOne({
       attributes: ["conversationId"],
       where: { conversationId: currentConversationId, userId: currentUserId },
@@ -116,6 +175,14 @@ async function markConversationRead(userId, conversationId, upToMessageId) {
       where: {
         MessageId: cursorMessageId,
         ConversationId: currentConversationId,
+        ...(group
+          ? {
+              MessageId: {
+                [Op.gt]: Number(groupMembership.joinedAfterMessageId || 0),
+                [Op.eq]: cursorMessageId,
+              },
+            }
+          : {}),
       },
       transaction,
     });
@@ -127,11 +194,17 @@ async function markConversationRead(userId, conversationId, upToMessageId) {
       );
     }
 
-    const participantRows = await db.ConversationParticipant.findAll({
-      attributes: ["userId"],
-      where: { conversationId: currentConversationId },
-      transaction,
-    });
+    const participantRows = group
+      ? await db.GroupMember.findAll({
+          attributes: ["userId"],
+          where: { groupId: group.groupId, leftAt: null },
+          transaction,
+        })
+      : await db.ConversationParticipant.findAll({
+          attributes: ["userId"],
+          where: { conversationId: currentConversationId },
+          transaction,
+        });
 
     await db.sequelize.query(
       `INSERT INTO [dbo].[MessageReadReceipts] ([MessageId], [UserId], [readAt])
@@ -139,6 +212,7 @@ async function markConversationRead(userId, conversationId, upToMessageId) {
       FROM [dbo].[Message] AS [m] WITH (UPDLOCK, HOLDLOCK)
       WHERE [m].[ConversationId] = :conversationId
         AND [m].[MessageId] <= :upToMessageId
+        ${group ? "AND [m].[MessageId] > :joinCursor" : ""}
         AND [m].[SenderId] <> :userId
         AND NOT EXISTS (
           SELECT 1
@@ -151,6 +225,11 @@ async function markConversationRead(userId, conversationId, upToMessageId) {
           userId: currentUserId,
           conversationId: currentConversationId,
           upToMessageId: cursorMessageId,
+          ...(group
+            ? {
+                joinCursor: Number(groupMembership.joinedAfterMessageId || 0),
+              }
+            : {}),
         },
         transaction,
         type: QueryTypes.INSERT,

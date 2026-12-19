@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { markConversationRead } from "../api";
+import { markConversationRead, markGroupRead } from "../api";
 import { queryKeys } from "../../../shared/api/queryKeys";
 import { applyConversationRead } from "../utils/chatQueryCache";
 
@@ -9,6 +9,7 @@ const READ_INTERSECTION_THRESHOLD = 0.6;
 
 function useReadReceipts({
   conversationId,
+  groupId = null,
   currentUserId,
   hasValidConversationId,
   messageListRef,
@@ -38,8 +39,10 @@ function useReadReceipts({
   }, [conversationId]);
 
   const { mutate: markRead } = useMutation({
-    mutationFn: ({ targetConversationId, upToMessageId }) =>
-      markConversationRead(targetConversationId, upToMessageId),
+    mutationFn: ({ targetConversationId, targetGroupId, upToMessageId }) =>
+      targetGroupId
+        ? markGroupRead(targetGroupId, upToMessageId)
+        : markConversationRead(targetConversationId, upToMessageId),
     retry: 1,
     onSuccess: (readState, variables) => {
       acknowledgedReadMessageIdRef.current = Math.max(
@@ -95,11 +98,12 @@ function useReadReceipts({
         requestedReadMessageIdRef.current = upToMessageId;
         markRead({
           targetConversationId: conversationId,
+          targetGroupId: groupId,
           upToMessageId,
         });
       }, READ_RECEIPT_DEBOUNCE_MS);
     },
-    [conversationId, hasValidConversationId, markRead],
+    [conversationId, groupId, hasValidConversationId, markRead],
   );
 
   useEffect(() => {

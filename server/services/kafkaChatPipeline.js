@@ -192,6 +192,9 @@ function createChatEventPipeline({
         OUTBOX_EVENT_TYPES.CHAT_MESSAGE_CHANGED,
       ].includes(event.eventType) ||
       typeof event.eventId !== "string" ||
+      (event.kind !== undefined &&
+        event.kind !== "direct" &&
+        event.kind !== "group") ||
       !messageId ||
       !conversationId ||
       !senderId
@@ -240,6 +243,37 @@ function createChatEventPipeline({
 
     const receiverId =
       recipientUserIds.find((userId) => userId !== senderId) ?? senderId;
+    let group = null;
+    let allowedRecipients = [];
+    let targetUserIds;
+    if (event.kind === "group") {
+      group = await db.Group.findOne({
+        where: { conversationId },
+        attributes: ["groupId", "name"],
+      });
+      if (!group) return;
+      const members = await db.GroupMember.findAll({
+        attributes: ["userId"],
+        where: {
+          groupId: group.groupId,
+          userId: [senderId, ...recipientUserIds],
+          leftAt: null,
+        },
+      });
+      const activeMemberIds = new Set(
+        members.map(({ userId }) => Number(userId)),
+      );
+      allowedRecipients = recipientUserIds.filter(
+        (userId) => userId !== senderId && activeMemberIds.has(userId),
+      );
+      targetUserIds = activeMemberIds;
+    } else {
+      for (const userId of recipientUserIds) {
+        if (userId !== senderId && (await canDeliverToPeer(senderId, userId)))
+          allowedRecipients.push(userId);
+      }
+      targetUserIds = new Set([senderId, ...allowedRecipients]);
+    }
     const attachmentRows =
       db.MessageAttachment && !plainMessage.deletedAt
         ? await db.MessageAttachment.findAll({
@@ -247,17 +281,18 @@ function createChatEventPipeline({
             order: [["position", "ASC"]],
           })
         : [];
-    const replyTo = plainMessage.replyToMessageId
-      ? await db.Message.findByPk(plainMessage.replyToMessageId, {
-          attributes: [
-            "MessageId",
-            "SenderId",
-            "MessageText",
-            "deletedAt",
-            "revision",
-          ],
-        })
-      : null;
+    const replyTo =
+      plainMessage.replyToMessageId && !group
+        ? await db.Message.findByPk(plainMessage.replyToMessageId, {
+            attributes: [
+              "MessageId",
+              "SenderId",
+              "MessageText",
+              "deletedAt",
+              "revision",
+            ],
+          })
+        : null;
     const replySummary = replyTo
       ? typeof replyTo.get === "function"
         ? replyTo.get({ plain: true })
@@ -265,7 +300,13 @@ function createChatEventPipeline({
       : null;
     const messageEvent = {
       senderId,
-      receiverId,
+      ...(group
+        ? {
+            kind: "group",
+            groupId: Number(group.groupId),
+            groupName: group.name,
+          }
+        : { receiverId }),
       conversationId,
       messageId,
       message: plainMessage.deletedAt ? null : plainMessage.MessageText,
@@ -296,12 +337,6 @@ function createChatEventPipeline({
       senderName: plainMessage.Sender?.userName,
       eventId: event.eventId,
     };
-    const allowedRecipients = [];
-    for (const userId of recipientUserIds) {
-      if (userId !== senderId && (await canDeliverToPeer(senderId, userId)))
-        allowedRecipients.push(userId);
-    }
-    const targetUserIds = new Set([senderId, ...allowedRecipients]);
     for (const userId of targetUserIds) {
       io.to(userRoom(userId)).emit(
         event.eventType === OUTBOX_EVENT_TYPES.CHAT_MESSAGE_CHANGED

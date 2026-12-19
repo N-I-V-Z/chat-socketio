@@ -142,9 +142,11 @@ function NotificationBell({ userId }) {
   const openItem = (item, isUnread) => {
     setOpen(false);
     navigate(
-      item.type === "friend_invitation"
-        ? "/chat?friends=invitations"
-        : `/chat?userId=${Number(isUnread ? item.peerUserId : item.actorId)}`,
+      item.conversationKind === "group" && item.groupId
+        ? `/chat?groupId=${Number(item.groupId)}`
+        : item.type === "friend_invitation"
+          ? "/chat?friends=invitations"
+          : `/chat?userId=${Number(isUnread ? item.peerUserId : item.actorId)}`,
     );
   };
 
@@ -184,7 +186,7 @@ function NotificationBell({ userId }) {
                     ? `${unreadMessages} tin nhắn chưa đọc`
                     : "Không có tin nhắn chưa đọc"}
                   {unseenFriends > 0 &&
-                    ` · ${unseenFriends} thông báo bạn bè mới`}
+                    ` · ${unseenFriends} thông báo kết nối mới`}
                 </p>
               </div>
               <button
@@ -263,10 +265,21 @@ function NotificationBell({ userId }) {
                   >
                     <span className="min-w-0">
                       <span className="block">
-                        {item.type === "message" ? (
+                        {item.type === "message" &&
+                        item.conversationKind === "group" ? (
+                          <>
+                            <strong>{item.conversationName}</strong> có tin nhắn
+                            mới trong nhóm.
+                          </>
+                        ) : item.type === "message" ? (
                           <>
                             <strong>{item.actorName}</strong> đã gửi một tin
                             nhắn.
+                          </>
+                        ) : item.type === "group_invitation" ? (
+                          <>
+                            <strong>{item.actorName}</strong> đã mời bạn vào
+                            nhóm <strong>{item.conversationName}</strong>.
                           </>
                         ) : item.type === "friend_invitation" ? (
                           <>

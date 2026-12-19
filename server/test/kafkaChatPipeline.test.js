@@ -20,6 +20,8 @@ function createPipelineFakes({
   message: messageOverride,
   notifyUser,
   canDeliverToPeer = async () => true,
+  group,
+  activeGroupMembers = [],
 } = {}) {
   const calls = { emits: [], marks: [], queries: [], sent: [] };
   const consumerHandlers = {};
@@ -57,6 +59,16 @@ function createPipelineFakes({
             Sender: { userName: "nivz" },
           }
         );
+      },
+    },
+    Group: {
+      async findOne() {
+        return group || null;
+      },
+    },
+    GroupMember: {
+      async findAll() {
+        return activeGroupMembers.map((userId) => ({ userId }));
       },
     },
   };
@@ -103,6 +115,40 @@ function createPipelineFakes({
 
   return { calls, consumerHandlers, pipeline };
 }
+
+test("group events reach active members only and do not use direct friendship or receiver fields", async () => {
+  const notified = [];
+  let friendshipChecks = 0;
+  const { calls, pipeline } = createPipelineFakes({
+    group: { groupId: 12, name: "Design team" },
+    activeGroupMembers: [7, 9],
+    notifyUser: async (userId) => notified.push(userId),
+    canDeliverToPeer: async () => {
+      friendshipChecks += 1;
+      return false;
+    },
+  });
+  await pipeline.consumeMessage(
+    Buffer.from(
+      JSON.stringify({
+        ...outboxPayload,
+        kind: "group",
+        recipientUserIds: [9, 10],
+        eventType: "chat.message.created",
+      }),
+    ),
+  );
+  assert.deepEqual(
+    calls.emits.map(({ room }) => room),
+    ["user:7", "user:9"],
+  );
+  assert.equal(calls.emits[1].payload.kind, "group");
+  assert.equal(calls.emits[1].payload.groupId, 12);
+  assert.equal(calls.emits[1].payload.groupName, "Design team");
+  assert.equal("receiverId" in calls.emits[1].payload, false);
+  assert.deepEqual(notified, [9]);
+  assert.equal(friendshipChecks, 0);
+});
 
 test("queued message does not reach a peer after friendship is removed", async () => {
   const notified = [];

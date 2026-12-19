@@ -1,6 +1,7 @@
 const { UniqueConstraintError } = require("sequelize");
 const authService = require("../services/authService");
 const asyncHandler = require("../middleware/asyncHandler");
+const { parse: parseCookie } = require("cookie");
 const { success } = require("../utils/apiResponse");
 const httpError = require("../utils/httpError");
 const auditLogService = require("../services/auditLogService");
@@ -80,7 +81,7 @@ const register = asyncHandler(async (req, res) => {
 const refresh = asyncHandler(async (req, res) => {
   try {
     const session = await authService.refreshSession(
-      req.cookies?.[authService.REFRESH_COOKIE],
+      parseCookie(req.headers.cookie || "")[authService.REFRESH_COOKIE],
       res,
     );
     success(res, session, 200, "Token refreshed");
@@ -94,7 +95,7 @@ const refresh = asyncHandler(async (req, res) => {
 
 const logout = asyncHandler(async (req, res) => {
   const userId = await authService.revokeRefreshSession(
-    req.cookies?.[authService.REFRESH_COOKIE],
+    parseCookie(req.headers.cookie || "")[authService.REFRESH_COOKIE],
     async (id, familyId) => {
       await pushSubscriptions.revokeSession(id, familyId);
       await pushSubscriptions.revokeIfPresent(id, req.body?.pushEndpoint);

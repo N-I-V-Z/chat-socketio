@@ -1,7 +1,6 @@
 const path = require("node:path");
 const { timingSafeEqual } = require("node:crypto");
 const express = require("express");
-const cookieParser = require("cookie-parser");
 const cors = require("cors");
 const initRouters = require("./routes");
 const errorHandler = require("./middleware/errorHandler");
@@ -9,6 +8,7 @@ const { failure } = require("./utils/apiResponse");
 const metrics = require("./services/metrics");
 const logger = require("./services/logger");
 const writeRateLimiter = require("./middleware/writeRateLimiter");
+const apiWriteRateLimiter = require("./middleware/apiWriteRateLimiter");
 const requireTrustedOrigin = require("./middleware/requireTrustedOrigin");
 
 function createApp({ io, readiness } = {}) {
@@ -23,7 +23,6 @@ function createApp({ io, readiness } = {}) {
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     }),
   );
-  app.use(cookieParser());
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
   app.use((req, res, next) => {
@@ -70,6 +69,7 @@ function createApp({ io, readiness } = {}) {
       .status(ready ? 200 : 503)
       .json({ status: ready ? "ready" : "unavailable" });
   });
+  app.use("/api/v1", apiWriteRateLimiter);
   app.use("/api/v1", writeRateLimiter);
   app.use("/api/v1", (req, res, next) => {
     if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return next();

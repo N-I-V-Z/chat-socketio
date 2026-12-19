@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const db = require("../models");
+db.Conversation.findByPk = async () => ({ conversationKind: "direct" });
 db.UserBlock.findOne = async () => null;
 const service = require("../services/messageAttachmentService");
 const videoFaststart = require("../services/videoFaststart");

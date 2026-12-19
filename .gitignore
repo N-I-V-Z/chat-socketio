@@ -3,7 +3,7 @@ node_modules/
 # Generated output and local test artifacts
 /client/build/
 /coverage/
-/dist/
+*/dist/
 /server/test.http
 
 # Local environment files

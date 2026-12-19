@@ -66,6 +66,29 @@ test("Socket.IO message updates the corresponding cached conversation once", () 
   expect(queryClient.getQueryData(queryKey).pages[0].items).toHaveLength(2);
 });
 
+test("group Socket.IO messages are accepted without a direct receiver ID", () => {
+  const key = queryKeys.conversation(88);
+  const client = createQueryClient(key, {
+    pages: [{ items: [], hasMore: false, nextCursor: null }],
+    pageParams: [null],
+  });
+  expect(
+    appendSocketMessage(client, 9, {
+      kind: "group",
+      groupId: 12,
+      senderId: 7,
+      conversationId: 88,
+      messageId: 51,
+      message: "hello group",
+    }),
+  ).toBe(true);
+  expect(client.getQueryData(key).pages[0].items[0]).toMatchObject({
+    ConversationId: 88,
+    SenderId: 7,
+    MessageText: "hello group",
+  });
+});
+
 test("message changes replace text, revoke files and ignore older revisions", () => {
   const key = queryKeys.conversation(44);
   const client = createQueryClient(key, {

@@ -7,6 +7,7 @@ const attachmentUploadController = require("../controller/attachmentUploadContro
 const validate = require("../middleware/validateRequest");
 const schema = require("../validation/chat");
 const preferenceController = require("../controller/conversationPreferenceController");
+const apiRateLimiter = require("../middleware/apiRateLimiter");
 const codes = {
   conversationId: "INVALID_CONVERSATION_ID",
   otherUserId: "INVALID_USER_ID",
@@ -23,6 +24,7 @@ const codes = {
   body: "INVALID_MESSAGE",
 };
 
+router.use(apiRateLimiter);
 router.use(requireAccessToken);
 router.put(
   "/direct/:otherUserId",

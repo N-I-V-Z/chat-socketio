@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { Op } = require("sequelize");
 const db = require("../models");
+db.Conversation.findByPk = async () => ({ conversationKind: "direct" });
 db.UserBlock.findOne = async () => null;
 db.ConversationPreference.update = async () => [0];
 const auditLogService = require("../services/auditLogService");

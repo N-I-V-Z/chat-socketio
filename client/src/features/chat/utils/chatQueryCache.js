@@ -104,14 +104,14 @@ function appendSocketMessage(queryClient, currentUserId, event) {
   const senderId = Number(event.senderId);
   const receiverId = Number(event.receiverId);
   const conversationId = Number(event.conversationId);
+  const isGroup = event.kind === "group";
 
   if (
     !Number.isSafeInteger(userId) ||
     userId < 1 ||
     !Number.isSafeInteger(senderId) ||
     senderId < 1 ||
-    !Number.isSafeInteger(receiverId) ||
-    receiverId < 1 ||
+    (!isGroup && (!Number.isSafeInteger(receiverId) || receiverId < 1)) ||
     !Number.isSafeInteger(conversationId) ||
     conversationId < 1 ||
     (typeof event.message !== "string" && event.deletedAt == null)
@@ -119,7 +119,7 @@ function appendSocketMessage(queryClient, currentUserId, event) {
     return false;
   }
 
-  if (senderId !== userId && receiverId !== userId) {
+  if (!isGroup && senderId !== userId && receiverId !== userId) {
     return false;
   }
 
@@ -162,13 +162,14 @@ function applyMessageChange(queryClient, currentUserId, event) {
   const messageId = Number(event?.messageId ?? event?.MessageId);
   const senderId = Number(event?.senderId ?? event?.SenderId);
   const revision = Number(event?.revision);
+  const isGroup = event?.kind === "group";
   if (
     ![userId, conversationId, messageId, senderId].every(
       (id) => Number.isSafeInteger(id) && id > 0,
     ) ||
     !Number.isSafeInteger(revision) ||
     revision < 1 ||
-    (senderId !== userId && Number(event.receiverId) !== userId)
+    (!isGroup && senderId !== userId && Number(event.receiverId) !== userId)
   )
     return false;
   const queryKey = queryKeys.conversation(conversationId);

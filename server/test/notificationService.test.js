@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { Op } = require("sequelize");
 const db = require("../models");
+db.Group.findAll = async () => [];
 const notifications = require("../services/notificationService");
 
 test("history uses a stable cursor and keeps read message and friendship events", async () => {
@@ -66,6 +67,54 @@ test("reading a conversation updates only its own received notification history"
   }
 });
 
+test("group message history contains group identity without message text", async () => {
+  const originals = {
+    findAll: db.Notification.findAll,
+    count: db.Notification.count,
+    usersFindAll: db.Users.findAll,
+    groupsFindAll: db.Group.findAll,
+  };
+  db.Notification.findAll = async () => [
+    {
+      notificationId: 8,
+      userId: 7,
+      actorId: 9,
+      type: "message",
+      subjectId: 51,
+      conversationId: 88,
+      createdAt: new Date("2026-12-14T10:00:00Z"),
+      readAt: new Date("2026-12-14T10:01:00Z"),
+    },
+  ];
+  db.Notification.count = async () => 0;
+  db.Users.findAll = async () => [{ userId: 9, userName: "An" }];
+  db.Group.findAll = async (query) => {
+    assert.deepEqual(query.where, { conversationId: [88] });
+    return [{ groupId: 12, conversationId: 88, name: "Design team" }];
+  };
+  try {
+    const page = await notifications.list(7);
+    assert.deepEqual(page.items[0], {
+      notificationId: 8,
+      type: "message",
+      actorId: 9,
+      actorName: "An",
+      conversationId: 88,
+      conversationKind: "group",
+      groupId: 12,
+      conversationName: "Design team",
+      createdAt: new Date("2026-12-14T10:00:00Z"),
+      readAt: new Date("2026-12-14T10:01:00Z"),
+    });
+    assert.equal(JSON.stringify(page).includes("MessageText"), false);
+  } finally {
+    db.Notification.findAll = originals.findAll;
+    db.Notification.count = originals.count;
+    db.Users.findAll = originals.usersFindAll;
+    db.Group.findAll = originals.groupsFindAll;
+  }
+});
+
 test("lightweight friend badge count is scoped to the authenticated user", async () => {
   const count = db.Notification.count;
   try {
@@ -75,11 +124,38 @@ test("lightweight friend badge count is scoped to the authenticated user", async
       assert.deepEqual(where.type[Op.in], [
         "friend_invitation",
         "friend_accepted",
+        "group_invitation",
       ]);
       return 4;
     };
     assert.equal(await notifications.unreadFriendCount(7), 4);
   } finally {
     db.Notification.count = count;
+  }
+});
+
+test("group invitations are recorded with their group conversation", async () => {
+  const create = db.Notification.create;
+  try {
+    db.Notification.create = async (values, options) => {
+      assert.deepEqual(values, {
+        userId: 9,
+        actorId: 7,
+        type: "group_invitation",
+        subjectId: 31,
+        conversationId: 88,
+        createdAt: values.createdAt,
+        readAt: null,
+      });
+      assert.ok(values.createdAt instanceof Date);
+      assert.equal(options.transaction.id, "group-service-transaction");
+      return { notificationId: 55 };
+    };
+    const result = await notifications.recordGroupInvitation(9, 7, 31, 88, {
+      id: "group-service-transaction",
+    });
+    assert.equal(result.notificationId, 55);
+  } finally {
+    db.Notification.create = create;
   }
 });

@@ -2,7 +2,9 @@ const router = require("express").Router();
 const requireAccessToken = require("../middleware/requireAccessToken");
 const requireTrustedOrigin = require("../middleware/requireTrustedOrigin");
 const controller = require("../controller/friendshipController");
+const apiRateLimiter = require("../middleware/apiRateLimiter");
 
+router.use(apiRateLimiter);
 router.use(requireAccessToken);
 router.get("/me", controller.me);
 router.patch("/me/code", requireTrustedOrigin, controller.setCode);
