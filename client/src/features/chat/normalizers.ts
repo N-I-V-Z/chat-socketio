@@ -112,7 +112,16 @@ export function normalizeUnreadSummary(value: unknown): UnreadSummaryItem[] {
     return {
       ...row,
       conversationId: id(row.conversationId),
-      peerUserId: id(row.peerUserId),
+      ...(row.conversationKind === "group"
+        ? {
+            conversationKind: "group" as const,
+            groupId: id(row.groupId),
+            groupName: string(row.groupName),
+          }
+        : {
+            conversationKind: "direct" as const,
+            peerUserId: id(row.peerUserId),
+          }),
       peerName: string(row.peerName),
       unreadCount: count(row.unreadCount),
       latestMessageAt: nullableString(row.latestMessageAt),
@@ -132,6 +141,13 @@ export function normalizeNotificationPage(value: unknown): NotificationPage {
       actorName: string(row.actorName),
       conversationId:
         row.conversationId === null ? null : id(row.conversationId),
+      ...(row.conversationKind === "group"
+        ? {
+            conversationKind: "group" as const,
+            groupId: id(row.groupId),
+            conversationName: string(row.conversationName),
+          }
+        : {}),
       createdAt: nullableString(row.createdAt),
       readAt: nullableString(row.readAt),
     };

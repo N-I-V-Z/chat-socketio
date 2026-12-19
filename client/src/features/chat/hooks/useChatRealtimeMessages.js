@@ -38,7 +38,8 @@ function useChatRealtimeMessages({ socket, queryClient, currentUserIdRef }) {
       if (
         event?.deletedAt != null &&
         Number(event.senderId) !== currentUserIdRef.current &&
-        Number(event.receiverId) === currentUserIdRef.current
+        (event.kind === "group" ||
+          Number(event.receiverId) === currentUserIdRef.current)
       ) {
         queryClient.invalidateQueries({
           queryKey: queryKeys.unreadSummary(currentUserIdRef.current),

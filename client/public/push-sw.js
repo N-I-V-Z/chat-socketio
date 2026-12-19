@@ -47,11 +47,12 @@ self.addEventListener("push", (event) => {
       });
       if (windows.some((client) => client.visibilityState === "visible"))
         return;
-      const names = Array.isArray(payload.senderNames)
-        ? payload.senderNames
-            .filter((name) => typeof name === "string" && name.trim())
-            .slice(0, 2)
-        : [];
+      const names = [
+        ...(Array.isArray(payload.senderNames) ? payload.senderNames : []),
+        ...(Array.isArray(payload.groupNames) ? payload.groupNames : []),
+      ]
+        .filter((name) => typeof name === "string" && name.trim())
+        .slice(0, 2);
       const otherCount = Number(payload.otherSenderCount) || 0;
       const namedSenders = names.join(
         names.length === 2 && otherCount === 0 ? " và " : ", ",

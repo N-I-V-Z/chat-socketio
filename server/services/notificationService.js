@@ -81,18 +81,45 @@ async function list(userId, beforeId) {
   const names = new Map(
     actors.map((actor) => [Number(actor.userId), actor.userName]),
   );
+  const conversationIds = [
+    ...new Set(
+      page
+        .filter((row) => row.type === "message" && row.conversationId != null)
+        .map((row) => Number(row.conversationId)),
+    ),
+  ];
+  const groups = conversationIds.length
+    ? await db.Group.findAll({
+        where: { conversationId: conversationIds },
+        attributes: ["groupId", "conversationId", "name"],
+      })
+    : [];
+  const groupByConversation = new Map(
+    groups.map((group) => [Number(group.conversationId), group]),
+  );
   const unreadFriendCount = await unreadFriendCountForUser(userId);
   return {
-    items: page.map((row) => ({
-      notificationId: Number(row.notificationId),
-      type: row.type,
-      actorId: Number(row.actorId),
-      actorName: names.get(Number(row.actorId)) || `Người dùng #${row.actorId}`,
-      conversationId:
-        row.conversationId == null ? null : Number(row.conversationId),
-      createdAt: row.createdAt,
-      readAt: row.readAt,
-    })),
+    items: page.map((row) => {
+      const group = groupByConversation.get(Number(row.conversationId));
+      return {
+        notificationId: Number(row.notificationId),
+        type: row.type,
+        actorId: Number(row.actorId),
+        actorName:
+          names.get(Number(row.actorId)) || `Người dùng #${row.actorId}`,
+        conversationId:
+          row.conversationId == null ? null : Number(row.conversationId),
+        ...(group
+          ? {
+              conversationKind: "group",
+              groupId: Number(group.groupId),
+              conversationName: group.name,
+            }
+          : {}),
+        createdAt: row.createdAt,
+        readAt: row.readAt,
+      };
+    }),
     nextCursor: hasMore ? Number(page[page.length - 1].notificationId) : null,
     hasMore,
     unreadFriendCount: Number(unreadFriendCount),

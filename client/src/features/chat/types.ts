@@ -35,8 +35,11 @@ export interface MessagePage {
 
 export interface UnreadSummaryItem {
   conversationId: number;
-  peerUserId: number;
+  peerUserId?: number;
   peerName: string;
+  conversationKind?: "direct" | "group";
+  groupId?: number;
+  groupName?: string;
   unreadCount: number;
   latestMessageAt: string | null;
 }
@@ -48,6 +51,9 @@ export interface NotificationPage {
     actorId: number;
     actorName: string;
     conversationId: number | null;
+    conversationKind?: "direct" | "group";
+    groupId?: number;
+    conversationName?: string;
     createdAt: string | null;
     readAt: string | null;
   }>;

@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { Op } = require("sequelize");
 const db = require("../models");
+db.Group.findAll = async () => [];
 const notifications = require("../services/notificationService");
 
 test("history uses a stable cursor and keeps read message and friendship events", async () => {
@@ -63,6 +64,54 @@ test("reading a conversation updates only its own received notification history"
     await notifications.markMessagesRead(7, 3, 42, { id: "transaction" });
   } finally {
     db.Notification.update = update;
+  }
+});
+
+test("group message history contains group identity without message text", async () => {
+  const originals = {
+    findAll: db.Notification.findAll,
+    count: db.Notification.count,
+    usersFindAll: db.Users.findAll,
+    groupsFindAll: db.Group.findAll,
+  };
+  db.Notification.findAll = async () => [
+    {
+      notificationId: 8,
+      userId: 7,
+      actorId: 9,
+      type: "message",
+      subjectId: 51,
+      conversationId: 88,
+      createdAt: new Date("2026-12-14T10:00:00Z"),
+      readAt: new Date("2026-12-14T10:01:00Z"),
+    },
+  ];
+  db.Notification.count = async () => 0;
+  db.Users.findAll = async () => [{ userId: 9, userName: "An" }];
+  db.Group.findAll = async (query) => {
+    assert.deepEqual(query.where, { conversationId: [88] });
+    return [{ groupId: 12, conversationId: 88, name: "Design team" }];
+  };
+  try {
+    const page = await notifications.list(7);
+    assert.deepEqual(page.items[0], {
+      notificationId: 8,
+      type: "message",
+      actorId: 9,
+      actorName: "An",
+      conversationId: 88,
+      conversationKind: "group",
+      groupId: 12,
+      conversationName: "Design team",
+      createdAt: new Date("2026-12-14T10:00:00Z"),
+      readAt: new Date("2026-12-14T10:01:00Z"),
+    });
+    assert.equal(JSON.stringify(page).includes("MessageText"), false);
+  } finally {
+    db.Notification.findAll = originals.findAll;
+    db.Notification.count = originals.count;
+    db.Users.findAll = originals.usersFindAll;
+    db.Group.findAll = originals.groupsFindAll;
   }
 });
 

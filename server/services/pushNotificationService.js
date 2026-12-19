@@ -109,14 +109,25 @@ function createPushNotificationService({
         new Date(a.latestMessageAt || 0).getTime(),
     );
     const senderNames = recent
+      .filter((item) => item.conversationKind !== "group")
       .map((item) => item.peerName)
+      .filter((name) => typeof name === "string" && name.trim())
+      .slice(0, 2);
+    const groupNames = recent
+      .filter((item) => item.conversationKind === "group")
+      .map((item) => item.groupName || item.peerName)
       .filter((name) => typeof name === "string" && name.trim())
       .slice(0, 2);
     const payload = {
       type: "unread-summary",
       unreadCount,
       senderNames,
-      otherSenderCount: Math.max(0, summary.length - senderNames.length),
+      ...(groupNames.length ? { groupNames } : {}),
+      otherSenderCount: Math.max(
+        0,
+        summary.filter((item) => item.conversationKind !== "group").length -
+          senderNames.length,
+      ),
       latestMessageAt: recent[0]?.latestMessageAt || null,
     };
     await deliver(userId, activeSubscriptions, payload, "chat-unread-summary");
