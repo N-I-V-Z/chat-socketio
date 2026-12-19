@@ -7,11 +7,20 @@ import {
   getNotificationPage,
   getUnreadFriendCount,
   listFriendInvitations,
+  getGroupMessages,
+  sendGroupMessage,
+  markGroupRead,
 } from "./api";
 
 vi.mock("../../shared/api/client", () => ({
   __esModule: true,
-  default: { get: vi.fn() },
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    patch: vi.fn(),
+    delete: vi.fn(),
+  },
 }));
 
 const reply = (data) => api.get.mockResolvedValueOnce({ data: { data } });
@@ -31,6 +40,26 @@ test("message page requires a cursor and message IDs", async () => {
   await expect(getConversationMessages(1)).rejects.toThrow();
   reply({ items: [{}], hasMore: false, nextCursor: null });
   await expect(getConversationMessages(1)).rejects.toThrow();
+});
+
+test("group APIs use group-scoped message, search and receipt endpoints", async () => {
+  const page = { items: [], hasMore: false, nextCursor: null };
+  reply(page);
+  await expect(getGroupMessages(12)).resolves.toMatchObject(page);
+  expect(api.get).toHaveBeenCalledWith("/api/v1/groups/12/messages", {
+    params: undefined,
+    signal: undefined,
+  });
+  api.post.mockResolvedValueOnce({ data: { data: { MessageId: 51 } } });
+  await sendGroupMessage(12, "hello");
+  expect(api.post).toHaveBeenCalledWith("/api/v1/groups/12/messages", {
+    message: "hello",
+  });
+  api.put.mockResolvedValueOnce({ data: { data: { upToMessageId: 51 } } });
+  await markGroupRead(12, 51);
+  expect(api.put).toHaveBeenCalledWith("/api/v1/groups/12/read-receipt", {
+    upToMessageId: 51,
+  });
 });
 
 test("after and search pages validate message fields and preserve nullable timestamps", async () => {
@@ -75,6 +104,20 @@ test("unread summary requires count and IDs", async () => {
     },
   ]);
   await expect(getUnreadSummary()).resolves.toHaveLength(1);
+  reply([
+    {
+      conversationId: 88,
+      conversationKind: "group",
+      groupId: 12,
+      groupName: "Design team",
+      peerName: "Design team",
+      unreadCount: 3,
+      latestMessageAt: null,
+    },
+  ]);
+  await expect(getUnreadSummary()).resolves.toMatchObject([
+    { conversationKind: "group", groupId: 12, groupName: "Design team" },
+  ]);
   reply([{ conversationId: 1, peerUserId: 2 }]);
   await expect(getUnreadSummary()).rejects.toThrow();
 });

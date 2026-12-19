@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, MessageCircle, Phone, Search, Video } from "lucide-react";
+import {
+  ArrowLeft,
+  MessageCircle,
+  Phone,
+  Search,
+  Users,
+  Video,
+} from "lucide-react";
 import { cn } from "../../../shared/ui/cn";
 import Button from "../../../shared/ui/Button";
 import ChatInput from "./ChatInput";
@@ -10,6 +17,7 @@ import MessageSearch from "./MessageSearch";
 import { editConversationMessage, unsendConversationMessage } from "../api";
 import { applyMessageChange } from "../utils/chatQueryCache";
 import { useToast } from "../../../shared/ui/ToastProvider";
+import GroupManageDialog from "./GroupManageDialog";
 
 function ChatConversation({
   currentUserId,
@@ -20,6 +28,11 @@ function ChatConversation({
   conversationId,
   hasValidConversationId,
   hasValidReceiver,
+  isGroup = false,
+  groupId = null,
+  group,
+  friends = [],
+  onGroupLeft,
   isMobileConversationOpen,
   isSocketConnected,
   isSendingMessage,
@@ -47,6 +60,7 @@ function ChatConversation({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [replyTargetId, setReplyTargetId] = useState(null);
   const [busyMessageId, setBusyMessageId] = useState(null);
+  const [showGroupManagement, setShowGroupManagement] = useState(false);
   const activeConversationIdRef = useRef(conversationId);
   activeConversationIdRef.current = conversationId;
   const queryClient = useQueryClient();
@@ -55,7 +69,7 @@ function ChatConversation({
     setIsSearchOpen(false);
     setReplyTargetId(null);
     setBusyMessageId(null);
-  }, [conversationId]);
+  }, [conversationId, groupId]);
   useEffect(() => {
     if (Number(lastSuccessfulSend?.conversationId) !== Number(conversationId))
       return;
@@ -149,18 +163,24 @@ function ChatConversation({
               aria-hidden="true"
               className="relative grid size-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-cyan-300/20 to-indigo-400/15 text-sm font-bold text-cyan-100"
             >
-              <Avatar
-                user={selectedUser}
-                className="absolute inset-0 rounded-2xl"
-              />
-              <span
-                className={cn(
-                  "absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-surface",
-                  isSocketConnected && selectedUser.isOnline === true
-                    ? "bg-success"
-                    : "bg-slate-500",
-                )}
-              />
+              {isGroup ? (
+                <Users aria-hidden="true" className="size-5" />
+              ) : (
+                <>
+                  <Avatar
+                    user={selectedUser}
+                    className="absolute inset-0 rounded-2xl"
+                  />
+                  <span
+                    className={cn(
+                      "absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-surface",
+                      isSocketConnected && selectedUser.isOnline === true
+                        ? "bg-success"
+                        : "bg-slate-500",
+                    )}
+                  />
+                </>
+              )}
             </span>
           )}
           <div className="min-w-0">
@@ -168,17 +188,31 @@ function ChatConversation({
               {selectedUserName}
             </p>
             <p className="mt-0.5 truncate text-xs text-muted">
-              {selectedUser
-                ? !isSocketConnected
-                  ? "Trạng thái chưa khả dụng"
-                  : selectedUser.isOnline
-                    ? "Đang hoạt động"
-                    : "Không hoạt động"
-                : "Chọn một người để bắt đầu"}
+              {isGroup
+                ? `${group?.Members?.length || 0} thành viên`
+                : selectedUser
+                  ? !isSocketConnected
+                    ? "Trạng thái chưa khả dụng"
+                    : selectedUser.isOnline
+                      ? "Đang hoạt động"
+                      : "Không hoạt động"
+                  : "Chọn một người để bắt đầu"}
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {isGroup && group && (
+            <Button
+              variant="secondary"
+              type="button"
+              onClick={() => setShowGroupManagement(true)}
+              aria-label="Thành viên và cài đặt nhóm"
+              className="min-h-10 rounded-lg px-3"
+            >
+              <Users aria-hidden="true" className="size-4" />
+              <span className="hidden sm:inline">Thành viên</span>
+            </Button>
+          )}
           {hasValidConversationId && (
             <Button
               variant="secondary"
@@ -196,7 +230,7 @@ function ChatConversation({
               <span className="hidden sm:inline">Tìm tin nhắn</span>
             </Button>
           )}
-          {hasValidReceiver && (
+          {hasValidReceiver && !isGroup && (
             <>
               <Button
                 variant="secondary"
@@ -231,7 +265,7 @@ function ChatConversation({
         </div>
       </header>
 
-      {hasValidReceiver ? (
+      {hasValidReceiver || isGroup ? (
         <>
           {(directConversationQuery.isError ||
             (messagesQuery.isError && !messagesQuery.data)) && (
@@ -263,6 +297,7 @@ function ChatConversation({
             {isSearchOpen && (
               <MessageSearch
                 conversationId={conversationId}
+                groupId={groupId}
                 currentUserId={currentUserId}
                 selectedUserName={selectedUserName}
               />
@@ -323,6 +358,15 @@ function ChatConversation({
             </p>
           </div>
         </div>
+      )}
+      {showGroupManagement && group && (
+        <GroupManageDialog
+          group={group}
+          friends={friends}
+          userId={currentUserId}
+          onClose={() => setShowGroupManagement(false)}
+          onLeft={onGroupLeft}
+        />
       )}
     </section>
   );

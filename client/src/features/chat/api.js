@@ -83,6 +83,72 @@ export async function removeFriendship(friendshipId) {
   return response.data.data;
 }
 
+export async function listGroups() {
+  const response = await api.get("/api/v1/groups");
+  return response.data.data;
+}
+
+export async function getGroup(groupId) {
+  const response = await api.get(`/api/v1/groups/${groupId}`);
+  return response.data.data;
+}
+
+export async function createGroup(values) {
+  const response = await api.post("/api/v1/groups", values);
+  return response.data.data;
+}
+
+export async function listGroupInvitations() {
+  const response = await api.get("/api/v1/groups/invitations");
+  return response.data.data;
+}
+
+export async function respondToGroupInvitation(invitationId, action) {
+  const response = await api.post(
+    `/api/v1/groups/invitations/${invitationId}/${action}`,
+  );
+  return response.data.data;
+}
+
+export async function cancelGroupInvitation(invitationId) {
+  const response = await api.delete(
+    `/api/v1/groups/invitations/${invitationId}`,
+  );
+  return response.data.data;
+}
+
+export async function inviteGroupMember(groupId, userId) {
+  const response = await api.post(`/api/v1/groups/${groupId}/invitations`, {
+    userId,
+  });
+  return response.data.data;
+}
+
+export async function removeGroupMember(groupId, userId) {
+  const response = await api.delete(
+    `/api/v1/groups/${groupId}/members/${userId}`,
+  );
+  return response.data.data;
+}
+
+export async function setGroupMemberRole(groupId, userId, role) {
+  const response = await api.patch(
+    `/api/v1/groups/${groupId}/members/${userId}/role`,
+    { role },
+  );
+  return response.data.data;
+}
+
+export async function transferGroupOwner(groupId, userId) {
+  const response = await api.put(`/api/v1/groups/${groupId}/owner`, { userId });
+  return response.data.data;
+}
+
+export async function leaveGroup(groupId) {
+  const response = await api.post(`/api/v1/groups/${groupId}/leave`);
+  return response.data.data;
+}
+
 export async function listBlockedUsers() {
   const response = await api.get("/api/v1/blocks");
   return response.data.data;
@@ -140,6 +206,43 @@ export async function getConversationMessages(
     },
   );
   return normalizeMessagePage(response.data.data);
+}
+
+export async function getGroupMessages(groupId, beforeMessageId, signal) {
+  const response = await api.get(`/api/v1/groups/${groupId}/messages`, {
+    params: beforeMessageId == null ? undefined : { beforeMessageId },
+    signal,
+  });
+  return normalizeMessagePage(response.data.data);
+}
+
+export async function searchGroupMessages(groupId, query, beforeMessageId) {
+  const response = await api.get(`/api/v1/groups/${groupId}/messages/search`, {
+    params: { q: query, ...(beforeMessageId ? { beforeMessageId } : {}) },
+  });
+  return normalizeMessagePage(response.data.data);
+}
+
+export async function sendGroupMessage(
+  groupId,
+  message,
+  attachmentIds = [],
+  clientMessageId = null,
+  replyToMessageId = null,
+) {
+  const response = await api.post(`/api/v1/groups/${groupId}/messages`, {
+    message,
+    ...(attachmentIds.length ? { attachmentIds, clientMessageId } : {}),
+    ...(replyToMessageId ? { replyToMessageId } : {}),
+  });
+  return response.data.data;
+}
+
+export async function markGroupRead(groupId, upToMessageId) {
+  const response = await api.put(`/api/v1/groups/${groupId}/read-receipt`, {
+    upToMessageId,
+  });
+  return response.data.data;
 }
 
 export async function getConversationMessagesAfter(

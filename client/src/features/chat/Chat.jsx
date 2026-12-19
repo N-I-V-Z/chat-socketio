@@ -20,8 +20,11 @@ import { getAccessToken } from "../../shared/api/client";
 import {
   getConversationMessages,
   getDirectConversation,
+  getGroup,
+  getGroupMessages,
   getUnreadSummary,
   listChatUsers,
+  sendGroupMessage,
   sendConversationMessage,
 } from "./api";
 import { queryKeys } from "../../shared/api/queryKeys";
@@ -44,8 +47,9 @@ const SCROLL_EDGE_PX = 72;
 const BOTTOM_THRESHOLD_PX = 96;
 
 const Chat = () => {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const notificationPeerId = Number(searchParams.get("userId"));
+  const notificationGroupId = Number(searchParams.get("groupId"));
   const queryClient = useQueryClient();
   const toast = useToast();
   const socket = useMemo(
@@ -57,14 +61,23 @@ const Chat = () => {
     [],
   );
   const [receiverId, setReceiverId] = useState("");
+  const [activeGroupId, setActiveGroupId] = useState("");
   const [isMobileConversationOpen, setIsMobileConversationOpen] =
     useState(false);
   useEffect(() => {
     if (!Number.isSafeInteger(notificationPeerId) || notificationPeerId < 1)
       return;
     setReceiverId(String(notificationPeerId));
+    setActiveGroupId("");
     setIsMobileConversationOpen(true);
   }, [notificationPeerId]);
+  useEffect(() => {
+    if (!Number.isSafeInteger(notificationGroupId) || notificationGroupId < 1)
+      return;
+    setReceiverId("");
+    setActiveGroupId(String(notificationGroupId));
+    setIsMobileConversationOpen(true);
+  }, [notificationGroupId]);
   const draftsRef = useRef({});
   const retryFileMessageRef = useRef({});
   const draftRestoreIdRef = useRef(0);
@@ -75,7 +88,12 @@ const Chat = () => {
   const hasValidUserId =
     Number.isSafeInteger(currentUserId) && currentUserId > 0;
   const normalizedReceiverId = receiverId ? Number(receiverId) : null;
-  const draftKey = String(receiverId);
+  const draftKey = activeGroupId
+    ? `group:${activeGroupId}`
+    : String(receiverId);
+  const normalizedGroupId = activeGroupId ? Number(activeGroupId) : null;
+  const hasValidGroupId =
+    Number.isSafeInteger(normalizedGroupId) && normalizedGroupId > 0;
   const hasValidReceiver =
     Number.isSafeInteger(normalizedReceiverId) && normalizedReceiverId > 0;
   const messageListRef = useRef(null);
@@ -88,6 +106,7 @@ const Chat = () => {
   receiverIdRef.current = receiverId;
   const onCallPeerSelected = useCallback((from) => {
     setReceiverId(from);
+    setActiveGroupId("");
     receiverIdRef.current = from;
     setIsMobileConversationOpen(true);
   }, []);
@@ -136,6 +155,24 @@ const Chat = () => {
       socket.off("notificationsChanged", refreshNotifications);
     };
   }, [socket, queryClient, currentUserId]);
+  useEffect(() => {
+    const refreshGroups = () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["groups", currentUserId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["group-invitations", currentUserId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["group", normalizedGroupId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.unreadSummary(currentUserId),
+      });
+    };
+    socket.on("groupChanged", refreshGroups);
+    return () => socket.off("groupChanged", refreshGroups);
+  }, [socket, queryClient, currentUserId, normalizedGroupId]);
   const userListQuery = useQuery({
     queryKey: hasValidUserId
       ? queryKeys.chatUsers(currentUserId)
@@ -150,6 +187,13 @@ const Chat = () => {
     queryFn: getUnreadSummary,
     enabled: hasValidUserId,
   });
+  const groupQuery = useQuery({
+    queryKey: hasValidGroupId
+      ? ["group", normalizedGroupId]
+      : ["group", "disabled"],
+    queryFn: () => getGroup(normalizedGroupId),
+    enabled: hasValidGroupId && hasValidUserId,
+  });
   const directConversationQueryKey =
     hasValidReceiver && hasValidUserId
       ? queryKeys.directConversation(currentUserId, normalizedReceiverId)
@@ -159,7 +203,9 @@ const Chat = () => {
     queryFn: () => getDirectConversation(normalizedReceiverId),
     enabled: hasValidReceiver && hasValidUserId,
   });
-  const rawConversationId = directConversationQuery.data?.conversationId;
+  const rawConversationId = hasValidGroupId
+    ? groupQuery.data?.conversationId
+    : directConversationQuery.data?.conversationId;
   const parsedConversationId =
     rawConversationId === undefined ? null : Number(rawConversationId);
   const conversationId =
@@ -167,6 +213,10 @@ const Chat = () => {
       ? parsedConversationId
       : null;
   const hasValidConversationId = conversationId !== null;
+  const hasValidChatTarget = hasValidReceiver || hasValidGroupId;
+  const conversationStateQuery = hasValidGroupId
+    ? groupQuery
+    : directConversationQuery;
   const {
     attachmentsByPeer,
     setAttachmentsByPeer,
@@ -174,7 +224,7 @@ const Chat = () => {
     removeFile,
     retryFile,
   } = useChatUploads({
-    receiverId,
+    receiverId: draftKey,
     conversationId,
     currentUserId,
     queryClient,
@@ -186,8 +236,10 @@ const Chat = () => {
   const messagesQuery = useInfiniteQuery({
     queryKey: conversationQueryKey,
     queryFn: ({ pageParam }) =>
-      getConversationMessages(conversationId, pageParam),
-    enabled: hasValidConversationId && hasValidUserId,
+      hasValidGroupId
+        ? getGroupMessages(normalizedGroupId, pageParam)
+        : getConversationMessages(conversationId, pageParam),
+    enabled: hasValidConversationId && hasValidUserId && hasValidChatTarget,
     initialPageParam: null,
     getPreviousPageParam: (firstPage) =>
       firstPage.hasMore ? firstPage.nextCursor : undefined,
@@ -236,6 +288,15 @@ const Chat = () => {
       ),
     [unreadSummaryQuery.data],
   );
+  const unreadCountByGroup = useMemo(
+    () =>
+      new Map(
+        (unreadSummaryQuery.data || [])
+          .filter((item) => item.conversationKind === "group")
+          .map((item) => [Number(item.groupId), Number(item.unreadCount)]),
+      ),
+    [unreadSummaryQuery.data],
+  );
 
   const latestSeenMessageId = useMemo(() => {
     if (!hasValidReceiver || messages.length === 0) return null;
@@ -256,16 +317,44 @@ const Chat = () => {
   const messageGroups = useMemo(() => groupMessagesByDay(messages), [messages]);
   const selectedUser = useMemo(
     () =>
-      userList.find(
-        (listedUser) => Number(listedUser.userId) === normalizedReceiverId,
-      ),
-    [normalizedReceiverId, userList],
+      hasValidGroupId
+        ? {
+            userId: null,
+            userName: groupQuery.data?.name || "Nhóm",
+            isGroup: true,
+            groupId: normalizedGroupId,
+          }
+        : userList.find(
+            (listedUser) => Number(listedUser.userId) === normalizedReceiverId,
+          ),
+    [
+      groupQuery.data,
+      hasValidGroupId,
+      normalizedGroupId,
+      normalizedReceiverId,
+      userList,
+    ],
   );
   const selectedUserName = selectedUser?.userName || "Cuộc trò chuyện";
-  const selectUser = useCallback((userId) => {
-    setReceiverId(userId);
-    setIsMobileConversationOpen(true);
-  }, []);
+  const selectUser = useCallback(
+    (userId) => {
+      setActiveGroupId("");
+      setSearchParams({ userId: String(userId) });
+      setReceiverId(userId);
+      setIsMobileConversationOpen(true);
+    },
+    [setSearchParams],
+  );
+  const selectGroup = useCallback(
+    (groupId) => {
+      setReceiverId("");
+      receiverIdRef.current = "";
+      setActiveGroupId(String(groupId));
+      setSearchParams({ groupId: String(groupId) });
+      setIsMobileConversationOpen(true);
+    },
+    [setSearchParams],
+  );
 
   const loadOlderMessages = useCallback(() => {
     const container = messageListRef.current;
@@ -355,6 +444,7 @@ const Chat = () => {
 
   useReadReceipts({
     conversationId,
+    groupId: hasValidGroupId ? normalizedGroupId : null,
     currentUserId,
     hasValidConversationId,
     messageListRef,
@@ -365,25 +455,34 @@ const Chat = () => {
   const sendMessageMutation = useMutation({
     mutationFn: ({
       conversationId: targetId,
+      groupId: targetGroupId,
       message: text,
       attachmentIds,
       clientMessageId,
       replyToMessageId,
     }) =>
-      sendConversationMessage(
-        targetId,
-        text,
-        attachmentIds,
-        clientMessageId,
-        replyToMessageId,
-      ),
+      targetGroupId
+        ? sendGroupMessage(
+            targetGroupId,
+            text,
+            attachmentIds,
+            clientMessageId,
+            replyToMessageId,
+          )
+        : sendConversationMessage(
+            targetId,
+            text,
+            attachmentIds,
+            clientMessageId,
+            replyToMessageId,
+          ),
     onSuccess: (savedMessage, variables) => {
       if (variables.attachmentIds?.length) {
         setAttachmentsByPeer((current) => ({
           ...current,
-          [String(variables.receiverId)]: [],
+          [variables.draftKey]: [],
         }));
-        delete retryFileMessageRef.current[String(variables.receiverId)];
+        delete retryFileMessageRef.current[variables.draftKey];
       }
       appendConversationMessage(
         queryClient,
@@ -396,7 +495,7 @@ const Chat = () => {
       });
     },
     onError: (_error, variables) => {
-      const key = String(variables.receiverId);
+      const key = variables.draftKey;
       const restoredDraft = draftsRef.current[key]
         ? `${variables.message}\n${draftsRef.current[key]}`
         : variables.message;
@@ -420,7 +519,7 @@ const Chat = () => {
       if (
         (!text && !attachments.length) ||
         attachments.some((item) => item.status !== "ready") ||
-        !hasValidReceiver ||
+        !hasValidChatTarget ||
         !hasValidConversationId ||
         isSendingMessage
       ) {
@@ -443,6 +542,8 @@ const Chat = () => {
 
       mutateMessage({
         receiverId: normalizedReceiverId,
+        groupId: hasValidGroupId ? normalizedGroupId : null,
+        draftKey,
         conversationId,
         message: text,
         attachmentIds,
@@ -456,7 +557,8 @@ const Chat = () => {
       conversationId,
       draftKey,
       hasValidConversationId,
-      hasValidReceiver,
+      hasValidChatTarget,
+      hasValidGroupId,
       isSendingMessage,
       mutateMessage,
       normalizedReceiverId,
@@ -466,6 +568,11 @@ const Chat = () => {
   const handleBack = useCallback(() => {
     setIsMobileConversationOpen(false);
   }, []);
+  const handleGroupLeft = useCallback(() => {
+    setActiveGroupId("");
+    setSearchParams({});
+    setIsMobileConversationOpen(false);
+  }, [setSearchParams]);
 
   return (
     <main className="h-full min-h-0 bg-transparent text-ink">
@@ -483,11 +590,14 @@ const Chat = () => {
           user={user}
           userList={userList}
           selectedUserId={normalizedReceiverId}
+          selectedGroupId={normalizedGroupId}
+          unreadCountByGroup={unreadCountByGroup}
+          onSelectGroup={selectGroup}
         />
 
         <ChatConversation
           currentUserId={currentUserId}
-          directConversationQuery={directConversationQuery}
+          directConversationQuery={conversationStateQuery}
           draftKey={draftKey}
           draftsRef={draftsRef}
           draftRestore={draftRestore}
@@ -516,6 +626,11 @@ const Chat = () => {
           onRetryFile={retryFile}
           selectedUser={selectedUser}
           selectedUserName={selectedUserName}
+          isGroup={hasValidGroupId}
+          groupId={hasValidGroupId ? normalizedGroupId : null}
+          group={groupQuery.data}
+          friends={userList}
+          onGroupLeft={handleGroupLeft}
           isSendingMessage={isSendingMessage}
         />
       </div>

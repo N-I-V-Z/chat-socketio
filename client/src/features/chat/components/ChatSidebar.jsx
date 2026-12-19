@@ -9,6 +9,7 @@ import {
   MoreVertical,
   Search,
   UserPlus,
+  Users,
 } from "lucide-react";
 import { useDispatch } from "react-redux";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,6 +25,7 @@ import { useToast } from "../../../shared/ui/ToastProvider";
 import Avatar from "../../../shared/ui/Avatar";
 import { cn } from "../../../shared/ui/cn";
 import FriendshipsPanel from "./FriendshipsPanel";
+import GroupsPanel from "./GroupsPanel";
 
 function ChatSidebar({
   isMobileConversationOpen,
@@ -38,6 +40,9 @@ function ChatSidebar({
   user,
   userList,
   selectedUserId,
+  selectedGroupId,
+  unreadCountByGroup,
+  onSelectGroup,
 }) {
   const [search, setSearch] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
@@ -49,11 +54,15 @@ function ChatSidebar({
   const [searchParams] = useSearchParams();
   const inviteRoute = searchParams.get("friends") === "invitations";
   const peerRoute = searchParams.has("userId");
-  const [mode, setMode] = useState(inviteRoute ? "invitations" : "contacts");
+  const groupRoute = searchParams.has("groupId");
+  const [mode, setMode] = useState(
+    inviteRoute ? "invitations" : groupRoute ? "groups" : "contacts",
+  );
   useEffect(() => {
     if (inviteRoute) setMode("invitations");
+    else if (groupRoute) setMode("groups");
     else if (peerRoute) setMode("contacts");
-  }, [inviteRoute, peerRoute]);
+  }, [inviteRoute, peerRoute, groupRoute]);
   useEffect(() => {
     if (openPreferenceMenu === null) return undefined;
     const close = () => setOpenPreferenceMenu(null);
@@ -280,6 +289,20 @@ function ChatSidebar({
           )}
         >
           Liên hệ
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("groups")}
+          aria-current={mode === "groups" ? "page" : undefined}
+          className={cn(
+            "min-h-10 rounded-lg px-2.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300",
+            mode === "groups"
+              ? "bg-cyan-300/10 text-cyan-200"
+              : "text-muted hover:text-ink",
+          )}
+        >
+          <Users aria-hidden="true" className="mr-1 inline size-3.5" />
+          Nhóm
         </button>
         <button
           type="button"
@@ -537,6 +560,14 @@ function ChatSidebar({
             )}
           </ul>
         </>
+      ) : mode === "groups" ? (
+        <GroupsPanel
+          userId={user?.userId}
+          userList={userList}
+          selectedGroupId={selectedGroupId}
+          unreadCountByGroup={unreadCountByGroup}
+          onSelectGroup={onSelectGroup}
+        />
       ) : (
         <FriendshipsPanel mode={mode} userId={user?.userId} />
       )}

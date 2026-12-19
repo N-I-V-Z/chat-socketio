@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { searchConversationMessages } from "../api";
+import { searchConversationMessages, searchGroupMessages } from "../api";
 
 const dateFormatter = new Intl.DateTimeFormat("vi-VN", {
   dateStyle: "medium",
   timeStyle: "short",
 });
 
-function MessageSearch({ conversationId, currentUserId, selectedUserName }) {
+function MessageSearch({
+  conversationId,
+  groupId = null,
+  currentUserId,
+  selectedUserName,
+}) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
@@ -17,9 +22,11 @@ function MessageSearch({ conversationId, currentUserId, selectedUserName }) {
 
   const isValid = query.length >= 2 && query.length <= 100;
   const search = useInfiniteQuery({
-    queryKey: ["message-search", conversationId, query],
+    queryKey: ["message-search", conversationId, groupId, query],
     queryFn: ({ pageParam }) =>
-      searchConversationMessages(conversationId, query, pageParam),
+      groupId
+        ? searchGroupMessages(groupId, query, pageParam)
+        : searchConversationMessages(conversationId, query, pageParam),
     enabled: isValid,
     staleTime: 0,
     initialPageParam: null,

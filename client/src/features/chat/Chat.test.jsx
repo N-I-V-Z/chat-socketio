@@ -179,6 +179,18 @@ beforeEach(() => {
         },
       });
     }
+    if (path === "/api/v1/groups/12/messages") {
+      return Promise.resolve({
+        data: {
+          data: {
+            MessageId: 3,
+            ConversationId: 88,
+            SenderId: 7,
+            MessageText: payload.message,
+          },
+        },
+      });
+    }
     return Promise.resolve({ data: { data: {} } });
   });
   api.put.mockImplementation((_path, payload) => {
@@ -197,6 +209,13 @@ beforeEach(() => {
             upToMessageId: payload.upToMessageId,
             readAt: "2026-01-02T03:04:05Z",
           },
+        },
+      });
+    }
+    if (_path === "/api/v1/groups/12/read-receipt") {
+      return Promise.resolve({
+        data: {
+          data: { conversationId: 88, upToMessageId: payload.upToMessageId },
         },
       });
     }
@@ -245,34 +264,61 @@ beforeEach(() => {
             }
           : path === "/api/v1/users"
             ? [{ userId: 9, userName: "member" }]
-            : path === "/api/v1/friends/invitations"
-              ? { friends: [], sent: [], received: [] }
-              : path === "/api/v1/conversations/55/attachment-uploads"
+            : path === "/api/v1/groups"
+              ? [
+                  {
+                    groupId: 12,
+                    conversationId: 88,
+                    name: "Design team",
+                    myRole: "owner",
+                  },
+                ]
+              : path === "/api/v1/groups/invitations"
                 ? []
-                : path === "/api/v1/conversations/unread-summary"
-                  ? []
-                  : {
-                      items: [
+                : path === "/api/v1/groups/12"
+                  ? {
+                      groupId: 12,
+                      conversationId: 88,
+                      name: "Design team",
+                      myRole: "owner",
+                      Members: [
                         {
-                          MessageId: 1,
-                          ConversationId: 55,
-                          SenderId: 7,
-                          MessageText: serverMessageText,
-                          deletedAt: serverDeletedAt,
-                          revision: serverRevision,
-                          readReceipts: [],
-                        },
-                        {
-                          MessageId: 2,
-                          ConversationId: 55,
-                          SenderId: 9,
-                          MessageText: "Tin nhắn của bạn",
-                          readReceipts: [],
+                          userId: 7,
+                          role: "owner",
+                          User: { userId: 7, userName: "nivz" },
                         },
                       ],
-                      hasMore: false,
-                      nextCursor: null,
-                    },
+                    }
+                  : path === "/api/v1/groups/12/messages"
+                    ? { items: [], hasMore: false, nextCursor: null }
+                    : path === "/api/v1/friends/invitations"
+                      ? { friends: [], sent: [], received: [] }
+                      : path === "/api/v1/conversations/55/attachment-uploads"
+                        ? []
+                        : path === "/api/v1/conversations/unread-summary"
+                          ? []
+                          : {
+                              items: [
+                                {
+                                  MessageId: 1,
+                                  ConversationId: 55,
+                                  SenderId: 7,
+                                  MessageText: serverMessageText,
+                                  deletedAt: serverDeletedAt,
+                                  revision: serverRevision,
+                                  readReceipts: [],
+                                },
+                                {
+                                  MessageId: 2,
+                                  ConversationId: 55,
+                                  SenderId: 9,
+                                  MessageText: "Tin nhắn của bạn",
+                                  readReceipts: [],
+                                },
+                              ],
+                              hasMore: false,
+                              nextCursor: null,
+                            },
       },
     }),
   );
@@ -1435,4 +1481,23 @@ test("only rounds the tail corner on the last message from a sender", async () =
   );
   expect(screen.getByText("Tin nhắn cuối")).toHaveClass("rounded-br-md");
   expect(screen.getByText("Tin nhắn phản hồi")).toHaveClass("rounded-bl-md");
+});
+
+test("a selected group loads and sends through the group message API without call controls", async () => {
+  renderChat("/chat?groupId=12");
+  const input = await screen.findByPlaceholderText("Nhập tin nhắn...");
+  const conversation = screen.getByRole("region", { name: "Cuộc trò chuyện" });
+  expect(
+    await within(conversation).findByText("Design team"),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Gọi thoại cho Design team" }),
+  ).not.toBeInTheDocument();
+  fireEvent.change(input, { target: { value: "hello group" } });
+  fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith("/api/v1/groups/12/messages", {
+      message: "hello group",
+    }),
+  );
 });
