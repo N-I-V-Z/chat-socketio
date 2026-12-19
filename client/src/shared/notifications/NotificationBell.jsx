@@ -186,7 +186,7 @@ function NotificationBell({ userId }) {
                     ? `${unreadMessages} tin nhắn chưa đọc`
                     : "Không có tin nhắn chưa đọc"}
                   {unseenFriends > 0 &&
-                    ` · ${unseenFriends} thông báo bạn bè mới`}
+                    ` · ${unseenFriends} thông báo kết nối mới`}
                 </p>
               </div>
               <button
@@ -275,6 +275,11 @@ function NotificationBell({ userId }) {
                           <>
                             <strong>{item.actorName}</strong> đã gửi một tin
                             nhắn.
+                          </>
+                        ) : item.type === "group_invitation" ? (
+                          <>
+                            <strong>{item.actorName}</strong> đã mời bạn vào
+                            nhóm <strong>{item.conversationName}</strong>.
                           </>
                         ) : item.type === "friend_invitation" ? (
                           <>

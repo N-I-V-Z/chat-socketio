@@ -88,6 +88,7 @@ test("bell includes invitations and acceptances and marks them read on open", as
     }));
     return { readCount: 2 };
   });
+
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -113,6 +114,48 @@ test("bell includes invitations and acceptances and marks them read on open", as
     ).toBeTruthy(),
   );
   expect(screen.getByText(/đã gửi lời mời kết bạn/)).toBeTruthy();
+});
+
+test("bell displays a group invitation with the group name", async () => {
+  getUnreadSummary.mockResolvedValue([]);
+  getUnreadFriendCount.mockResolvedValue(1);
+  getNotificationPage.mockResolvedValue({
+    items: [
+      {
+        notificationId: 14,
+        type: "group_invitation",
+        actorId: 9,
+        actorName: "An",
+        conversationId: 88,
+        conversationKind: "group",
+        groupId: 12,
+        conversationName: "Design team",
+        createdAt: new Date().toISOString(),
+        readAt: null,
+      },
+    ],
+    nextCursor: null,
+    hasMore: false,
+    unreadFriendCount: 1,
+  });
+  markFriendNotificationsRead.mockResolvedValue({ readCount: 1 });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <NotificationBell userId={7} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Thông báo, 1 chưa đọc/ }),
+  );
+  expect(await screen.findByText(/đã mời bạn vào nhóm/)).toBeTruthy();
+  expect(screen.getByText("Design team")).toBeTruthy();
 });
 
 test("history stays unloaded until the bell opens", async () => {

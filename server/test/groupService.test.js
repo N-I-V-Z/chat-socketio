@@ -3,6 +3,7 @@ const test = require("node:test");
 const db = require("../models");
 const friendships = require("../services/friendshipService");
 const groups = require("../services/groupService");
+const notifications = require("../services/notificationService");
 const {
   acquireGroupMessageOrderLock,
 } = require("../services/groupMessageOrderLock");
@@ -186,7 +187,9 @@ test("a regular member cannot invite another user", async () => {
 test("group managers cannot invite users who are not accepted friends", async () => {
   await withStubs(async ({ replace: stub }) => {
     stub(db.Group, "findByPk", async () => ({ groupId: 12, ownerId: 7 }));
-    stub(db.GroupMember, "findOne", async () => ({ role: "admin" }));
+    stub(db.GroupMember, "findOne", async ({ where }) =>
+      where.userId === 7 ? { role: "admin" } : null,
+    );
     stub(friendships, "requireFriend", async () => {
       throw Object.assign(new Error("Friendship required"), {
         statusCode: 404,
@@ -203,6 +206,44 @@ test("group managers cannot invite users who are not accepted friends", async ()
     await assert.rejects(groups.invite(12, 9, 10), {
       statusCode: 404,
       code: "FRIEND_NOT_FOUND",
+    });
+  });
+});
+
+test("inviting a group member records a notification for the invitee", async () => {
+  await withStubs(async ({ transaction, replace: stub }) => {
+    stub(db.Group, "findByPk", async () => ({
+      groupId: 12,
+      conversationId: 88,
+      name: "Design team",
+      ownerId: 7,
+    }));
+    stub(db.GroupMember, "findOne", async ({ where }) =>
+      where.userId === 7 ? { role: "admin" } : null,
+    );
+    stub(friendships, "requireFriend", async () => {});
+    stub(db.GroupInvitation, "create", async (values, options) => {
+      assert.deepEqual(values, {
+        groupId: 12,
+        inviterId: 7,
+        inviteeId: 9,
+        status: "pending",
+      });
+      assert.equal(options.transaction, transaction);
+      return { invitationId: 31 };
+    });
+    stub(notifications, "recordGroupInvitation", async (...args) => {
+      assert.deepEqual(args, [9, 7, 31, 88, transaction]);
+    });
+
+    const result = await groups.invite(12, 7, 9);
+
+    assert.deepEqual(result, {
+      invitationId: 31,
+      groupId: 12,
+      inviteeId: 9,
+      groupName: "Design team",
+      status: "pending",
     });
   });
 });

@@ -124,11 +124,38 @@ test("lightweight friend badge count is scoped to the authenticated user", async
       assert.deepEqual(where.type[Op.in], [
         "friend_invitation",
         "friend_accepted",
+        "group_invitation",
       ]);
       return 4;
     };
     assert.equal(await notifications.unreadFriendCount(7), 4);
   } finally {
     db.Notification.count = count;
+  }
+});
+
+test("group invitations are recorded with their group conversation", async () => {
+  const create = db.Notification.create;
+  try {
+    db.Notification.create = async (values, options) => {
+      assert.deepEqual(values, {
+        userId: 9,
+        actorId: 7,
+        type: "group_invitation",
+        subjectId: 31,
+        conversationId: 88,
+        createdAt: values.createdAt,
+        readAt: null,
+      });
+      assert.ok(values.createdAt instanceof Date);
+      assert.equal(options.transaction.id, "group-service-transaction");
+      return { notificationId: 55 };
+    };
+    const result = await notifications.recordGroupInvitation(9, 7, 31, 88, {
+      id: "group-service-transaction",
+    });
+    assert.equal(result.notificationId, 55);
+  } finally {
+    db.Notification.create = create;
   }
 });

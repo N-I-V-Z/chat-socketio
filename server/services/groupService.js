@@ -3,6 +3,7 @@ const db = require("../models");
 const friendshipService = require("./friendshipService");
 const groupAccessService = require("./groupAccessService");
 const { acquireGroupMessageOrderLock } = require("./groupMessageOrderLock");
+const notifications = require("./notificationService");
 const httpError = require("../utils/httpError");
 
 const ROLES = new Set(["owner", "admin", "member"]);
@@ -322,6 +323,13 @@ async function invite(groupId, actorId, inviteeId) {
           );
         throw error;
       }
+      await notifications.recordGroupInvitation(
+        invitee,
+        actor,
+        invitation.invitationId,
+        group.conversationId,
+        transaction,
+      );
       return {
         invitationId: Number(invitation.invitationId),
         groupId: groupKey,

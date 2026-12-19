@@ -4,6 +4,7 @@ const httpError = require("../utils/httpError");
 
 const PAGE_SIZE = 30;
 const FRIEND_TYPES = ["friend_invitation", "friend_accepted"];
+const SOCIAL_TYPES = [...FRIEND_TYPES, "group_invitation"];
 
 async function recordFriend(type, userId, actorId, subjectId, transaction) {
   if (!FRIEND_TYPES.includes(type))
@@ -14,6 +15,27 @@ async function recordFriend(type, userId, actorId, subjectId, transaction) {
       actorId,
       type,
       subjectId,
+      createdAt: new Date(),
+      readAt: null,
+    },
+    { transaction },
+  );
+}
+
+async function recordGroupInvitation(
+  userId,
+  actorId,
+  invitationId,
+  conversationId,
+  transaction,
+) {
+  return db.Notification.create(
+    {
+      userId,
+      actorId,
+      type: "group_invitation",
+      subjectId: invitationId,
+      conversationId,
       createdAt: new Date(),
       readAt: null,
     },
@@ -61,7 +83,7 @@ async function list(userId, beforeId) {
     where: {
       userId,
       [Op.or]: [
-        { type: { [Op.in]: FRIEND_TYPES } },
+        { type: { [Op.in]: SOCIAL_TYPES } },
         { type: "message", readAt: { [Op.ne]: null } },
       ],
       ...(cursor ? { notificationId: { [Op.lt]: cursor } } : {}),
@@ -129,7 +151,7 @@ async function list(userId, beforeId) {
 async function unreadFriendCountForUser(userId) {
   return Number(
     await db.Notification.count({
-      where: { userId, type: { [Op.in]: FRIEND_TYPES }, readAt: null },
+      where: { userId, type: { [Op.in]: SOCIAL_TYPES }, readAt: null },
     }),
   );
 }
@@ -140,7 +162,7 @@ async function markFriendRead(userId) {
     {
       where: {
         userId,
-        type: { [Op.in]: FRIEND_TYPES },
+        type: { [Op.in]: SOCIAL_TYPES },
         readAt: null,
       },
     },
@@ -171,6 +193,7 @@ async function markMessagesRead(
 
 module.exports = {
   recordFriend,
+  recordGroupInvitation,
   recordMessage,
   list,
   unreadFriendCount: unreadFriendCountForUser,
