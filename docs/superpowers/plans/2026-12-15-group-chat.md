@@ -48,11 +48,11 @@
 
 **Interfaces:** `createGroup(ownerId,{name,inviteeIds}) -> {groupId,conversationId}`; `invite(groupId,actorId,userId)`, `respond(invitationId,userId,accept)`, `removeMember(groupId,actorId,userId)`, `transferOwner(groupId,ownerId,newOwnerId)`, `leave(groupId,userId)`. Routes under `/api/v1/groups`; all write routes require access token and trusted origin. Acceptance records `joinedAfterMessageId` under the same transaction that changes invitation status, using the same per-group message-order SQL app lock as sending.
 
-- [ ] **Step 1: Write failing tests.** Cover self/duplicate/nonfriend invite, invitee-only acceptance, concurrent acceptance/removal, member cannot invite, admin cannot transfer owner, owner cannot leave before transfer, and atomic join boundary under concurrent message send.
-- [ ] **Step 2: Verify failure.** Run focused group service/controller tests; expect missing routes.
-- [ ] **Step 3: Implement API.** Use row-level/conditional updates for invitation transitions and ownership transfer; return not-found for inaccessible groups and stable conflict codes for races.
-- [ ] **Step 4: Verify.** Run focused service/controller tests and `npm run validate`; exercise invitations and role changes on existing staging if available.
-- [ ] **Step 5: Commit.** Commit API/tests with `feat(groups): manage invitations and roles`.
+- [x] **Step 1: Write failing tests.** Cover self/duplicate/nonfriend invite, invitee-only acceptance, concurrent acceptance/removal, member cannot invite, nonowner cannot transfer ownership, owner cannot leave before transfer, and atomic join boundary under the message-order lock.
+- [x] **Step 2: Verify failure.** The focused group service and route tests initially failed because the service and routes were absent.
+- [x] **Step 3: Implement API.** Use conditional updates for invitation transitions and ownership transfer; return not-found for inaccessible groups and stable conflict codes for races.
+- [x] **Step 4: Verify.** Focused service/route tests and `npm run validate` pass. No separate staging environment was available for multi-user invitation testing.
+- [x] **Step 5: Commit.** Commit API/tests with `feat(groups): manage invitations and roles`.
 
 ### Task 3: Group messages, history, receipts and files
 
